@@ -523,6 +523,44 @@ uint32 _HardwareIn(const uint32 Port) {
     return 0;
 }
 
+/* Hardware UART debug output — Serial1 = UART0 = GPIO 0 (TX) / GPIO 1 (RX)
+ * These NEVER block: UART0 has a hardware FIFO and is completely independent of
+ * USB CDC.  Use dbg_* for all diagnostic prints so debug output can't cause the
+ * same hang it's trying to diagnose.
+ * Connect a USB-serial adapter: adapter RX → GPIO 0 (Pico pin 1), GND → GND.
+ * Open a second terminal at 115200 baud to read debug output.
+ */
+/*===============================================================================*/
+#define DBGSERIAL Serial1   // UART0: GPIO 0 TX (pin 1) / GPIO 1 RX (pin 2)
+
+static inline void dbg_init() {
+    DBGSERIAL.setTX(0);   // GPIO 0 = Pico physical pin 1
+    DBGSERIAL.setRX(1);   // GPIO 1 = Pico physical pin 2
+    DBGSERIAL.begin(115200);
+}
+
+static inline void dbg_putch(char c) {
+    DBGSERIAL.write((uint8)c);
+}
+
+static inline void dbg_puts(const char *s) {
+    while (*s) DBGSERIAL.write((uint8)*s++);
+}
+
+static void dbg_puthex8(uint8 v) {
+    static const char h[] = "0123456789ABCDEF";
+    DBGSERIAL.write(h[v >> 4]);
+    DBGSERIAL.write(h[v & 0xf]);
+}
+
+static void dbg_uint32(uint32 v) {
+    char buf[12];
+    uint8 i = 0;
+    if (v == 0) { DBGSERIAL.write('0'); return; }
+    while (v && i < 11) { buf[i++] = '0' + (v % 10); v /= 10; }
+    while (i--) DBGSERIAL.write(buf[i]);
+}
+
 /* Console abstraction functions */
 /*===============================================================================*/
 

@@ -655,16 +655,6 @@ void modem_init() {
 // =========================================================================================
 // modem_update — call on every BIOS entry to keep the state machine alive
 // =========================================================================================
-// Debug helpers — intentionally simple, no heap allocation.
-// Printed to Serial; if Serial itself is hung we'll see nothing which is also diagnostic.
-// =========================================================================================
-static void _dbg_uint32(uint32 v) {
-    char buf[12];
-    uint8 i = 0;
-    if (v == 0) { _putch('0'); return; }
-    while (v && i < 10) { buf[i++] = '0' + (v % 10); v /= 10; }
-    while (i--) _putch(buf[i]);
-}
 
 // =========================================================================================
 void modem_update() {
@@ -682,20 +672,21 @@ void modem_update() {
     uint32 now_ms = millis();
     if ((now_ms - last_hb_ms) >= 3000) {
         last_hb_ms = now_ms;
-        _puts("[MU state=");
-        _puthex8((uint8)modem_state);
-        _puts(" calls=");
-        _dbg_uint32(total_calls);
-        _puts(" rx=");
+        dbg_puts("[MU state=");
+        dbg_puthex8((uint8)modem_state);
+        dbg_puts(" calls=");
+        dbg_uint32(total_calls);
+        dbg_puts(" rx=");
         // (tail - head + SIZE) % SIZE is correct even when tail has wrapped past head.
-        _dbg_uint32((rx_tail - rx_head + MODEM_RX_BUFSIZE) % MODEM_RX_BUFSIZE);
-        _puts(" push=");
-        _dbg_uint32(_modem_hb_pushes);
-        _puts(" pop=");
-        _dbg_uint32(_modem_hb_pops);
-        _puts(" op=");
-        _puts(last_op);
-        _puts("]\r\n");
+        dbg_uint32((rx_tail - rx_head + MODEM_RX_BUFSIZE) % MODEM_RX_BUFSIZE);
+        dbg_puts(" push=");
+        dbg_uint32(_modem_hb_pushes);
+        dbg_puts(" pop=");
+        dbg_uint32(_modem_hb_pops);
+        dbg_puts(" h=");    dbg_uint32(rx_head);
+        dbg_puts(" t=");    dbg_uint32(rx_tail);
+        dbg_puts(" op=");   dbg_puts(last_op);
+        dbg_puts("]\r\n");
         total_calls      = 0;
         _modem_hb_pushes = 0;
         _modem_hb_pops   = 0;
@@ -763,7 +754,7 @@ void modem_update() {
                     modem_pending        = incoming;
                     s_reg[S_RINGCOUNT]   = 0;
                     modem_state          = MODEM_RINGING;
-                    _puts("[DBG:RINGING start]\r\n");
+                    dbg_puts("[DBG:RINGING start]\r\n");
                     modem_response(RC_RING);
                 }
             }
@@ -780,7 +771,7 @@ void modem_update() {
 
         if (!pconn) {
             // Caller gave up — explicitly close PCB, start cooldown, return to COMMAND
-            _puts("[DBG:RINGING->CMD caller dropped]\r\n");
+            dbg_puts("[DBG:RINGING->CMD caller dropped]\r\n");
             modem_pending.stop();           // release lwIP PCB explicitly
             modem_state        = MODEM_COMMAND;
             s_reg[S_RINGCOUNT] = 0;

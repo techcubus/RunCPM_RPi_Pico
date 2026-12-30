@@ -31,10 +31,15 @@
 #include <SdFat.h>
 
 // =========================================================================================
-// Board — Raspberry Pi Pico 2 W
-// LED is on the CYW43 chip; arduino-pico exposes it via LED_BUILTIN automatically.
+// Board selection — auto-detected from FQBN at compile time.
+// Compile with --fqbn rp2040:rp2040:rpipicow  for Pico W  (RP2040)
+// Compile with --fqbn rp2040:rp2040:rpipico2w for Pico 2 W (RP2350)
 // =========================================================================================
+#if defined(ARDUINO_RASPBERRY_PI_PICO2W)
 #include "hardware/pico/pico2w_sd_spi.h"
+#else
+#include "hardware/pico/pico_w_sd_spi.h"
+#endif
 
 // =========================================================================================
 // Timing constants for LED blink
@@ -78,6 +83,13 @@ void setup(void) {
 
     pinMode(LED, OUTPUT);
     digitalWrite(LED, LOW);
+
+    dbg_init();  // Hardware UART debug — GPIO 0 TX (pin 1) / GPIO 1 RX (pin 2), 115200
+    // Repeat banner for 3 seconds so it's visible even if adapter connects late
+    for (int _di = 0; _di < 6; _di++) {
+        dbg_puts("\r\n[DBG] RunCPM booting — GPIO0=TX GPIO1=RX 115200\r\n");
+        delay(500);
+    }
 
     Serial.begin(SERIALSPD);
     while (!Serial) {

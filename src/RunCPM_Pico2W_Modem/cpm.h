@@ -588,13 +588,25 @@ void _Bios(void) {
     }
     case B_AUXOUT: { // 6 - Aux/Punch output
 #ifdef USE_MODEM
-        modem_write(LOW_REGISTER(BC));
+        {
+            uint8 _c = LOW_REGISTER(BC);
+            // DBG: print first 20 bytes sent by Z80 so we can see the init sequence.
+            static uint8 _ao_n = 0;
+            if (_ao_n < 20) { _ao_n++; dbg_puts("[AO:"); dbg_puthex8(_c); dbg_puts("]\r\n"); }
+            modem_write(_c);
+        }
 #endif
         break;
     }
     case B_READER: { // 7 - Reader input (returns 0x1a = EOF if nothing waiting)
 #ifdef USE_MODEM
-        SET_HIGH_REGISTER(AF, modem_rx_available() ? modem_read() : 0x1a);
+        {
+            uint8 _rd = modem_rx_available() ? modem_read() : 0x1a;
+            SET_HIGH_REGISTER(AF, _rd);
+            // DBG: print every byte read — this should flood if MODEM.COM is draining.
+            // If [RD:] never appears, B_READER is never being called.
+            dbg_puts("[RD:"); dbg_puthex8(_rd); dbg_puts("]\r\n");
+        }
 #else
         SET_HIGH_REGISTER(AF, 0x1a);
 #endif
@@ -648,13 +660,14 @@ void _Bios(void) {
         // DBG: every 30K calls (~3 sec at ~10K/sec) show actual rx ring state.
         // This tells us: is B_AUXIST returning the right value for the ring content?
         static uint32 _auxist_dbg = 0;
-        if (++_auxist_dbg >= 30000) {
+        if (++_auxist_dbg >= 5000) {
             _auxist_dbg = 0;
-            _puts("[AXST:");
-            _putch(_avail ? 'Y' : 'N');
-            _puts(" rx=");
-            _dbg_uint32(rx_count());
-            _puts("]\r\n");
+            dbg_puts("[AXST:");
+            dbg_putch(_avail ? 'Y' : 'N');
+            dbg_puts(" rx=");    dbg_uint32(rx_count());
+            dbg_puts(" h=");     dbg_uint32(rx_head);
+            dbg_puts(" t=");     dbg_uint32(rx_tail);
+            dbg_puts("]\r\n");
         }
 #else
         SET_HIGH_REGISTER(AF, 0x00);
@@ -1138,8 +1151,18 @@ void _Bdos(void) {
      */
     case C_STAT: {
         HL = _chready();
-        // DBG: only print when non-zero (i.e. when MODEM.COM is about to call C_READ)
-        if (HL) _puts("[C11=FF]\r\n");
+        // DBG: count how often C_STAT returns non-zero — if this is high, MODEM.COM
+        // is stuck in CHK_CON and never reaching B_AUXIST.
+        static uint32 _cstat_ff = 0;
+        static uint32 _cstat_tot = 0;
+        _cstat_tot++;
+        if (HL) _cstat_ff++;
+        if (_cstat_tot >= 5000) {
+            dbg_puts("[C11 tot="); dbg_uint32(_cstat_tot);
+            dbg_puts(" ff=");      dbg_uint32(_cstat_ff);
+            dbg_puts("]\r\n");
+            _cstat_tot = 0; _cstat_ff = 0;
+        }
         break;
     }
 #endif // ABDOS
