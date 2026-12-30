@@ -43,7 +43,7 @@ Build: `arduino-cli compile --fqbn rp2040:rp2040:rpipicow src/RunCPM_Pico2W_Mode
 | `ATA` | Answer incoming connection |
 | `ATH` / `ATH0` | Hang up |
 | `ATO` | Return to data mode |
-| `+++` | Escape to command mode (1 s guard time, connection stays open) |
+| `+++` | Escape to command mode (1 s guard time, connection stays open; the first `++` reach the remote, as on a real modem) |
 | `ATE0` / `ATE1` | Echo off / on |
 | `ATQ0` / `ATQ1` | Result codes on / off |
 | `ATV0` / `ATV1` | Numeric / verbose result codes |
@@ -83,4 +83,14 @@ OK
 ```
 
 Incoming: from the PC run `telnet 192.168.1.127`. CP/M prints `RING`; type `ATA` to answer
-(or set `ATS0=1` to auto-answer).
+(or set `ATS0=1` to auto-answer):
+
+```
+RING
+ATA
+CONNECT
+hi from telnet   <- typed on the PC
+back at you      <- typed in CP/M, shows in telnet
+```
+
+Both directions and auto-answer were tested on a Pico W.
