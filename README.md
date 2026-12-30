@@ -1,111 +1,86 @@
-# RunCPM_RPi_Pico
-RunCPM for the Raspberry Pico and Pico2
+# RunCPM Pico W WiFi Modem
 
-![RunCPM_Pico_BootUpScreen](https://github.com/guidol70/RunCPM_RPi_Pico/raw/main/more_pictures/RunCPM_v6_9_Pico.jpg?raw=true)
+A personal hobby fork of [guidol70/RunCPM_RPi_Pico](https://github.com/guidol70/RunCPM_RPi_Pico)
+that adds a Hayes-style WiFi modem to RunCPM on the Pico W / Pico 2 W.
+No warranty, no support, no promises. Free for anyone to use, copy, break, or improve.
 
-![RunCPM_Pico2_BootUpScreen](https://github.com/guidol70/RunCPM_RPi_Pico/raw/main/more_pictures/RunCPM_v6_9_Pico2.jpg?raw=true)
+Original README: [original_readme.md](original_readme.md)
 
-Is using much of the RunCPM-Code for a Arduino-DUE (also HostOS 0x01 from the .ino)
+## Changes from upstream
 
-does need
-- SDCard interface with SPI 
+- New sketch `src/RunCPM_Pico2W_Modem/`, builds for Pico W (`rpipicow`) and Pico 2 W (`rpipico2w`); board picked from the FQBN.
+- `modem.h`: AT command modem over WiFi TCP (dial out, listen/answer incoming, `+++` escape).
+- Modem reachable two ways:
+  - CP/M AUX device: BIOS `AUXOUT` / `READER` / `AUXIST` (BDOS fn 3/4).
+  - Virtual 8250 UART at I/O port `0x80`: `+0` data, `+5` LSR (DR/THRE/TEMT), `+6` MSR (bit 7 = DCD).
+- WiFi credentials read from `MODEM.CFG` on the SD card root.
+- `tools/MODEM.COM` (+ `MODEM.ASM`, `make_modem_com.py`): tiny console↔modem bridge for testing.
+- Debug output on hardware UART0 (GPIO0 TX / GPIO1 RX, 115200), separate from the CP/M console.
+- Fixes for USB-serial and WiFi-polling stalls.
+- Prebuilt images: `RunCPM_PicoW_Modem.uf2`, `RunCPM_Pico2W_Modem.uf2`.
 
-```
-   SD card attached to SPI bus as follows:
-   // Arduino-pico core
-   MISO - Pin 21 - GPIO 16
-   MOSI - Pin 25 - GPIO 19
-   CS   - Pin 22 - GPIO 17
-   SCK  - Pin 24 - GPIO 18
-```
-- RP2040 Hardware-/Board Support https://github.com/earlephilhower/arduino-pico
+## Setup
 
-RunCPM for Pico can be compiled in the Arduino-IDE up to 250Mhz<br/><br/>
-[EDIT] via Ardino-IDE-Tweaks the Pico can run up to 270Mhz<br/>
-and the PicoW up to 260Mhz<br/><br/>
-With 275Mhz or 300Mhz RunCPM does not start up.
+`MODEM.CFG` in the SD card root:
 
 ```
-34.78% speedup when you compile with -O3 option (at 250Mhz)
-around 6.4 times faster - 25.6Mhz - 
-than a Z80 with 4Mhz (Philips P2500 Z80@4MHz) :
+SSID=yournetwork
+PASS=yourpassword
+LISTEN=23
 ```
 
-### Create the SDCard for Drive A:
-#### copy the contents of SDCard_content.zip to a FAT16/FAT32 formatted SDCard
-Infotext about the possible drives and user-areas from the original project-page 
-https://github.com/MockbaTheBorg/RunCPM
+`LISTEN` is the incoming TCP port (0 = off, max 255 for now).
 
-RunCPM emulates the CP/M disks and user areas by means of subfolders under the RunCPM executable location, to prepare a folder or SD card for running RunCPM use the following procedures:
-Create subfolders under where the RunCPM executable is located and name them "A", "B", "C" and so on, for each disk drive you intend to use, each one of these folders will be one disk drive, and under folder "A" create a subfolder named "0". This is the user area 0 of disk A:, extract the contents of A.ZIP package into this "0" subfolder. Switching to another user area inside CP/M will automatically create the respective user area subfolders, "1", "2", "3" ... as they are selected. Subfolders for the user areas 10 to 15 are created as letters "A" to "F".
+Build: `arduino-cli compile --fqbn rp2040:rp2040:rpipicow src/RunCPM_Pico2W_Modem`
+(or flash a `.uf2` via BOOTSEL).
 
-All the letters for folders/subfolders and file names should be kept in uppercase, to avoid any issues of case-sensitive filesystems compatibility. CP/M only supported 16 disk drives: A: to P:, so creating other letters above P won't work, same goes for user areas above 15 (F).
+## AT commands
 
+| Command | Action |
+|---|---|
+| `AT` | OK |
+| `ATDT host:port` | Connect TCP (port defaults to 23); `ATDP`/`ATD` also work |
+| `ATA` | Answer incoming connection |
+| `ATH` / `ATH0` | Hang up |
+| `ATO` | Return to data mode |
+| `+++` | Escape to command mode (1 s guard time, connection stays open) |
+| `ATE0` / `ATE1` | Echo off / on |
+| `ATQ0` / `ATQ1` | Result codes on / off |
+| `ATV0` / `ATV1` | Numeric / verbose result codes |
+| `ATI` / `ATI1` | Identify / version |
+| `ATZ`, `AT&F` | Reset settings |
+| `ATSn=v`, `ATSn?` | Set / read S-register |
+| `AT+W?` | WiFi status |
+| `AT+W$` | IP address |
+| `AT+W#` | MAC address |
+| `AT+W=ssid,pass` | Join a network |
+| `AT+W+` / `AT+W-` | WiFi reconnect / disconnect |
+| `ATB ATL ATM ATX ATY AT&C AT&D AT&K AT&W` | Accepted, no effect |
 
-### If you want to use the ESP8266SdFat of the RP2040 Arduino-Core
-and not the (maybe) installed original SdFat-Library from Greiman:<br>
-Replace #include <SdFat.h> with include <ESP8266SdFat.h> in your .ino<br>
-and create the ESP8266SdFat.h in the following path<br>
-```
-C:\Users\[yourUser]\AppData\Local\Arduino15\packages\rp2040\hardware\rp2040\2.5.2\libraries\ESP8266SdFat\src
-```
-with the content
-```
-#include "SdFat.h"
-```
+S-registers: `S0` auto-answer rings (0 = off), `S2` escape char, `S12` guard time (20 ms units),
+`S14` listen port, `S15` telnet mode (0 = raw).
 
+## Demo
 
-### get rid / avoid the most compiler-warnings:
+Run `MODEM` at the `A0>` prompt. Ctrl-C exits.
 
-In
-
-```
-C:\Users\[user]\AppData\Local\Arduino15\packages\rp2040\hardware\rp2040\2.5.4\platform.txt
-```
-add in the top of the file where the compiler-warning-flags-lines are
-
-```
-compiler.cpp_warning_flags=-Wno-register -Werror=return-type
-```
-<br>
-and change the compiler.cpp.flags line to
+Outgoing: on a PC on the same network run `nc -l 2323`, then in CP/M:
 
 ```
-compiler.cpp.flags=-c {compiler.cpp_warning_flags} {compiler.defines} {compiler.flags} -MMD {compiler.includes} {build.flags.rtti} -std=gnu++17 -g -pipe
+A0>MODEM
+AT+W$
+192.168.1.127
+OK
+ATDT 192.168.1.10:2323
+Dialing          [192.168.1.10:2323] OK
+CONNECT
+hello            <- typed text now appears in nc, and back
+                 <- pause 1 s, type +++, pause 1 s
+OK
+ATH
+NO CARRIER
+OK
 ```
-<br>
-<br>
 
-```
-In
-C:\Users\guido\Documents\Arduino\libraries\SdFat\src\SDFat.h
-(to find the file replace guido with your username )
-comment out the warning (because we use File32 instead)
-```
-![RunCPM_Pico_has_filename](https://github.com/guidol70/RunCPM_RPi_Pico/raw/main/more_pictures/SdFat_h_changes.jpg?raw=true)
-
-### see also (in german):<br>
-https://forum.classic-computing.de/forum/index.php?thread/25805-runcpm-auf-dem-raspberry-pi-pico<br>
-
-![RunCPM_Pico_FrontView](https://github.com/guidol70/RunCPM_RPi_Pico/raw/main/more_pictures/RunCPM_Pico_FrontView_1024px.jpg?raw=true)
-
-![RunCPM_Pico_RearView](https://github.com/guidol70/RunCPM_RPi_Pico/raw/main/more_pictures/RunCPM_Pico_RearView_1024px.jpg?raw=true)
-
-![RunCPM_Pico_SDCardConnect](https://github.com/guidol70/RunCPM_RPi_Pico/raw/main/more_pictures/RunCPM_Pico_SDConnect_1024px.jpg?raw=true)
-
-![RunCPM_Pico_ResetButton](https://github.com/guidol70/RunCPM_RPi_Pico/raw/main/more_pictures/RunCPM_Pico_ResetButton_1024px.jpg?raw=true)
-<br><br>
-### SD-Card-Init problem:<br>
-If you got problems with the init of the SD-Card<br>
-then you could try to add duplicate Power (3.3v green) and GND (blue) cables<br>
-or an additional cable connection to the GND near the SPI pins (black)<br>
-
-![SDCard_init_problem](https://github.com/guidol70/RunCPM_RPi_Pico/raw/main/more_pictures/Pico_RunCPM_more_Power_GND.jpg?raw=true)<br><br>
-
-### ATTENTION:<br>
-Please connect your SDCard Reader/Writer (if it has a 5v->3.3 StepDown-Converter) to 5V,<br>
-because the 3.3V (OUT) rail at Pin 38 may be insuffcient to deliver enough 3.3V for the Pico and the SDCard Read/Writer :(
-<br>
-
-![RunCPM_Pico_SPI_SDCard](https://github.com/guidol70/RunCPM_RPi_Pico/raw/main/more_pictures/RunCPM_Pico_SPI_SDCard.jpg?raw=true)
-
+Incoming: from the PC run `telnet 192.168.1.127`. CP/M prints `RING`; type `ATA` to answer
+(or set `ATS0=1` to auto-answer).
