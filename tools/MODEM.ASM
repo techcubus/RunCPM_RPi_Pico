@@ -12,16 +12,16 @@
 ; Memory map (ORG 100H):
 ;   0100  START      get BIOS base, send init string
 ;   010C  INIT_LOP   drip-feed init string to modem
-;   0116  MAIN_LOP   poll modem → console, poll console → modem
-;   0127  CHK_CON    console side of main loop
-;   013C  AUXIST_F   BIOS B_AUXIST stub (BIOS+54)
-;   0144  READER_F   BIOS B_READER stub (BIOS+21)
-;   014C  AUXOUT_A   BIOS B_AUXOUT stub (BIOS+18, char in A on entry)
-;   0157  BIOSBASE   2-byte BIOS base address (filled at startup)
-;   0159  ATZSTR     "ATE0\r" + NUL
+;   0118  MAIN_LOP   poll modem → console, poll console → modem
+;   0129  CHK_CON    console side of main loop
+;   013E  AUXIST_F   BIOS B_AUXIST stub (BIOS+54)
+;   0146  READER_F   BIOS B_READER stub (BIOS+21)
+;   014E  AUXOUT_A   BIOS B_AUXOUT stub (BIOS+18, char in A on entry)
+;   0159  BIOSBASE   2-byte BIOS base address (filled at startup)
+;   015B  ATZSTR     "ATE0\r" + NUL
 ;
         ORG     0100H
-BDOS    EQU     0005H
+BDOS:   EQU     0005H
 
 ; ---- startup: locate BIOS, send init string ----
 START:
@@ -37,7 +37,9 @@ INIT_LOP:
         INC     HL
         OR      A
         JR      Z,MAIN_LOP      ; NUL terminator → done
+        PUSH    HL              ; AUXOUT_A clobbers HL (our string pointer)
         CALL    AUXOUT_A
+        POP     HL
         JR      INIT_LOP
 
 ; ---- main loop ----
@@ -83,6 +85,7 @@ READER_F:
 
 ; B_AUXOUT — AUX output (BIOS+18)
 ; Entry: A = char to send (BIOS reads char from C register)
+; Clobbers HL, DE (and whatever the BIOS clobbers) — callers must save them.
 AUXOUT_A:
         PUSH    AF
         LD      HL,(BIOSBASE)
@@ -96,4 +99,4 @@ AUXOUT_A:
 BIOSBASE: DW    0000H           ; filled at startup
 ATZSTR:   DB    'ATE0',0DH,00H  ; echo off, then CR
 
-        END     START
+        END
