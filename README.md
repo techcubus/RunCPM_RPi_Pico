@@ -29,7 +29,7 @@ PASS=yourpassword
 LISTEN=23
 ```
 
-`LISTEN` is the incoming TCP port (0 = off, max 255 for now).
+`LISTEN` is the incoming TCP port (1–65535, 0 = off). Change it at runtime with `ATS14=port`.
 
 Build: `arduino-cli compile --fqbn rp2040:rp2040:rpipicow src/RunCPM_Pico2W_Modem`
 (or flash a `.uf2` via BOOTSEL).
@@ -58,7 +58,7 @@ Build: `arduino-cli compile --fqbn rp2040:rp2040:rpipicow src/RunCPM_Pico2W_Mode
 | `ATB ATL ATM ATX ATY AT&C AT&D AT&K AT&W` | Accepted, no effect |
 
 S-registers: `S0` auto-answer rings (0 = off), `S2` escape char, `S12` guard time (20 ms units),
-`S14` listen port, `S15` telnet mode (0 = raw).
+`S14` listen port (16-bit, takes effect immediately), `S15` telnet mode (0 = raw).
 
 ## Demo
 

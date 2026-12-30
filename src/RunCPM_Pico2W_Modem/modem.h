@@ -49,7 +49,7 @@ static WiFiClient modem_client;
 
 // Incoming connection server
 static WiFiServer *modem_server   = NULL;
-static uint16     modem_listen_port = 0;
+static uint16     modem_listen_port = 23;  // ATS14 / MODEM.CFG LISTEN= (0 = off); 16-bit, not in s_reg
 
 // Pending incoming client (held in RINGING state until ATA or auto-answer)
 static WiFiClient modem_pending;
@@ -68,7 +68,7 @@ static uint8 s_reg[SREG_COUNT];
 #define S_LF           4   // line feed ASCII code (default 10)
 #define S_BS           5   // backspace ASCII code (default 8)
 #define S_GUARDTIME   12   // +++ guard time in 20 ms units (default 50 = 1 s)
-#define S_LISTENPORT  14   // TCP port to listen on (0 = disabled, default 23)
+#define S_LISTENPORT  14   // TCP port to listen on (0 = disabled, default 23) — backed by modem_listen_port
 #define S_TELNET      15   // telnet protocol: 0=raw TCP (default), 1=telnet IAC
 
 // -----------------------------------------------------------------------------------------
@@ -233,6 +233,19 @@ static void modem_dial(const char *dest) {
     }
 }
 
+// (Re)start the incoming-connection listener on modem_listen_port (0 = off).
+// Needs WiFi up; otherwise just records the port for modem_init.
+static void modem_listen_restart() {
+    if (modem_server) {
+        modem_server->close();
+        delete modem_server;
+        modem_server = NULL;
+    }
+    if (modem_listen_port == 0 || WiFi.status() != WL_CONNECTED) return;
+    modem_server = new WiFiServer(modem_listen_port);
+    modem_server->begin();
+}
+
 // Parse and execute one AT command line (cmd_buf must be NUL-terminated, uppercase)
 static void modem_process_command() {
     strncpy(last_cmd, cmd_buf, CMD_BUF_SIZE - 1);
@@ -386,19 +399,27 @@ static void modem_process_command() {
 
         // S — S-register access: Sn=val or Sn?
         case 'S': {
-            uint8 reg = 0;
-            while (*p >= '0' && *p <= '9') reg = reg * 10 + (uint8)(*p++ - '0');
+            uint16 reg = 0;
+            while (*p >= '0' && *p <= '9') { if (reg < 1000) reg = reg * 10 + (uint16)(*p - '0'); p++; }
             if (reg >= SREG_COUNT) { ok = false; break; }
 
             if (*p == '=') {
                 p++;
-                uint16 val = 0;
-                while (*p >= '0' && *p <= '9') val = val * 10 + (uint16)(*p++ - '0');
-                s_reg[reg] = (uint8)(val > 255 ? 255 : val);
+                uint32 val = 0;
+                while (*p >= '0' && *p <= '9') { if (val < 100000) val = val * 10 + (uint32)(*p - '0'); p++; }
+                if (reg == S_LISTENPORT) {
+                    // 16-bit TCP port, applied immediately
+                    if (val > 65535) { ok = false; break; }
+                    modem_listen_port = (uint16)val;
+                    modem_listen_restart();
+                } else {
+                    s_reg[reg] = (uint8)(val > 255 ? 255 : val);
+                }
             } else if (*p == '?') {
                 p++;
-                char buf[8];
-                snprintf(buf, sizeof(buf), "\r\n%u\r\n", s_reg[reg]);
+                char buf[10];
+                snprintf(buf, sizeof(buf), "\r\n%u\r\n",
+                         reg == S_LISTENPORT ? (unsigned)modem_listen_port : (unsigned)s_reg[reg]);
                 modem_to_rx(buf);
             } else {
                 ok = false;
@@ -589,7 +610,6 @@ void modem_init() {
     s_reg[S_LF]        = 10;
     s_reg[S_BS]        = 8;
     s_reg[S_GUARDTIME] = 50;
-    s_reg[S_LISTENPORT]= 23;
 
     cmd_len     = 0;
     cmd_buf[0]  = 0;
@@ -627,10 +647,8 @@ void modem_init() {
     }
 
     // --- Start listen server ---
-    if (connected && s_reg[S_LISTENPORT] > 0) {
-        modem_listen_port = s_reg[S_LISTENPORT];
-        modem_server = new WiFiServer(modem_listen_port);
-        modem_server->begin();
+    if (connected && modem_listen_port > 0) {
+        modem_listen_restart();
         char portstr[8];
         snprintf(portstr, sizeof(portstr), "%u", modem_listen_port);
         _puts("Modem listen     [\e[1mTCP port ");
@@ -784,7 +802,10 @@ static void modem_read_config() {
 
         if      (strcmp(key, "SSID")   == 0) strncpy(modem_ssid,        val, 63);
         else if (strcmp(key, "PASS")   == 0) strncpy(modem_pass,        val, 63);
-        else if (strcmp(key, "LISTEN") == 0) s_reg[S_LISTENPORT] = (uint8)atoi(val);
+        else if (strcmp(key, "LISTEN") == 0) {
+            long port = atol(val);
+            if (port >= 0 && port <= 65535) modem_listen_port = (uint16)port;
+        }
     }
     f.close();
     _puts("MODEM.CFG        [\e[1mloaded\e[0m]\r\n");
