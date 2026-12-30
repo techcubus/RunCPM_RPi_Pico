@@ -523,8 +523,8 @@ void modem_write(uint8 ch) {
         online_last_tx_ms = now;
         if (modem_client.connected()) modem_client.write(ch);
 
-    } else if (modem_state == MODEM_COMMAND) {
-        // ---- Command mode ----
+    } else if (modem_state == MODEM_COMMAND || modem_state == MODEM_RINGING) {
+        // ---- Command mode (also while RINGING, so ATA can be typed) ----
 
         // Backspace
         if (ch == s_reg[S_BS] && cmd_len > 0) {
