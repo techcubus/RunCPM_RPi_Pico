@@ -63,7 +63,12 @@ Build: `arduino-cli compile --fqbn rp2040:rp2040:rpipicow src/RunCPM_Pico2W_Mode
 | `ATB ATX ATY AT&C AT&D AT&K AT&W` | Accepted, no effect |
 
 S-registers: `S0` auto-answer rings (0 = off), `S2` escape char, `S12` guard time (20 ms units),
-`S14` listen port (16-bit, takes effect immediately), `S15` telnet mode (0 = raw).
+`S14` listen port (16-bit, takes effect immediately), `S15` telnet: 0 = auto (default), 1 = on, 2 = raw.
+
+Telnet: in auto mode the modem handles telnet negotiation when the remote's first byte is a
+telnet command (IAC), so `ATDT` to a telnet server or BBS gets straight to its login prompt.
+It accepts ECHO / SGA / BINARY, refuses other options, strips IAC sequences, doubles sent 0xFF
+and sends CR as CR NUL. Plain TCP peers stay raw.
 
 ## Speaker
 
@@ -113,7 +118,7 @@ On a PC the jobs are plain files in `P/0/` on the card.
 
 Run `MODEM` at the `A0>` prompt. Ctrl-C exits.
 
-Outgoing: on a PC on the same network run `nc -l 2323`, then in CP/M:
+Outgoing: on a PC on the same network run `nc -l 2323` (traditional netcat: `nc -l -p 2323`), then in CP/M:
 
 ```
 A0>MODEM
@@ -142,7 +147,7 @@ hi from telnet   <- typed on the PC
 back at you      <- typed in CP/M, shows in telnet
 ```
 
-Both directions and auto-answer were tested on a Pico W.
+Both directions, auto-answer, and dialing a Linux telnetd (to its login prompt) were tested on a Pico W.
 
 ## Possible future features
 

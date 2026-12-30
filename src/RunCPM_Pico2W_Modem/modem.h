@@ -69,7 +69,7 @@ static uint8 s_reg[SREG_COUNT];
 #define S_BS           5   // backspace ASCII code (default 8)
 #define S_GUARDTIME   12   // +++ guard time in 20 ms units (default 50 = 1 s)
 #define S_LISTENPORT  14   // TCP port to listen on (0 = disabled, default 23) — backed by modem_listen_port
-#define S_TELNET      15   // telnet protocol: 0=raw TCP (default), 1=telnet IAC
+#define S_TELNET      15   // telnet: 0=auto (default: on if remote's first byte is IAC), 1=on, 2=raw
 
 // -----------------------------------------------------------------------------------------
 // Settings (AT command controlled)
@@ -118,6 +118,104 @@ static inline uint8  rx_pop()          { uint8 ch = rx_buf[rx_head]; rx_head = (
 static uint8  escape_count      = 0;
 static uint32 escape_last_ms    = 0;
 static uint32 online_last_tx_ms = 0;  // timestamp of last byte sent by Z80 in data mode
+
+// -----------------------------------------------------------------------------------------
+// Telnet (RFC 854) — minimal client/server option handling, per connection (S15)
+//   Accepts ECHO, SGA and BINARY; refuses every other option, so servers fall back to a
+//   plain NVT and show their login / BBS prompt. IAC sequences are stripped from received
+//   data; sent 0xFF is doubled and CR becomes CR NUL (unless BINARY was agreed).
+// -----------------------------------------------------------------------------------------
+#define TN_IAC  255
+#define TN_DONT 254
+#define TN_DO   253
+#define TN_WONT 252
+#define TN_WILL 251
+#define TN_SB   250
+#define TN_SE   240
+#define TN_OPT_BINARY 0
+#define TN_OPT_ECHO   1
+#define TN_OPT_SGA    3
+
+enum { TN_DATA, TN_GOT_IAC, TN_GOT_CMD, TN_IN_SB, TN_SB_IAC };
+static uint8 tn_on       = 0;     // 0 = raw, 1 = telnet, 2 = undecided (auto, no data yet)
+static uint8 tn_state    = TN_DATA;
+static uint8 tn_cmd      = 0;
+static bool  tn_bin_out  = false; // we agreed to send BINARY
+static bool  tn_last_cr  = false; // previous received byte was CR (drop a following NUL)
+static uint8 tn_answered[32];     // bit per option: already replied (prevents negotiation loops)
+
+static void telnet_reset() {
+    uint8 m = s_reg[S_TELNET];
+    tn_on      = (m == 1) ? 1 : (m == 2) ? 0 : 2;
+    tn_state   = TN_DATA;
+    tn_bin_out = false;
+    tn_last_cr = false;
+    memset(tn_answered, 0, sizeof(tn_answered));
+}
+
+static void tn_send3(uint8 cmd, uint8 opt) {
+    uint8 b[3] = { TN_IAC, cmd, opt };
+    modem_client.write(b, 3);
+}
+
+// Answer one DO/DONT/WILL/WONT
+static void tn_option(uint8 cmd, uint8 opt) {
+    bool accept = (opt == TN_OPT_ECHO || opt == TN_OPT_SGA || opt == TN_OPT_BINARY);
+    uint8 bit = (uint8)(1u << (opt & 7));
+    if (cmd == TN_DO || cmd == TN_WILL) {
+        if (tn_answered[opt >> 3] & bit) return;
+        tn_answered[opt >> 3] |= bit;
+        if (cmd == TN_DO) {
+            if (opt == TN_OPT_ECHO) accept = false;          // we never echo for the remote
+            tn_send3(accept ? TN_WILL : TN_WONT, opt);
+            if (accept && opt == TN_OPT_BINARY) tn_bin_out = true;
+        } else {
+            tn_send3(accept ? TN_DO : TN_DONT, opt);
+        }
+    } else {                                                  // DONT / WONT
+        if (cmd == TN_DONT && opt == TN_OPT_BINARY) tn_bin_out = false;
+        tn_answered[opt >> 3] &= (uint8)~bit;                 // allow renegotiation later
+    }
+}
+
+// Feed one received byte through the telnet filter; pushes data bytes to rx_buf
+static void telnet_rx(uint8 c) {
+    if (tn_on == 2) tn_on = (c == TN_IAC) ? 1 : 0;           // auto: decide on first byte
+    if (!tn_on) { rx_push(c); return; }
+
+    switch (tn_state) {
+    case TN_DATA:
+        if (c == TN_IAC) { tn_state = TN_GOT_IAC; return; }
+        if (tn_last_cr && c == 0) { tn_last_cr = false; return; }   // CR NUL → CR
+        tn_last_cr = (c == '\r');
+        rx_push(c);
+        return;
+    case TN_GOT_IAC:
+        if (c == TN_IAC) { rx_push(TN_IAC); tn_state = TN_DATA; return; }   // escaped 0xFF
+        if (c >= TN_WILL && c <= TN_DONT) { tn_cmd = c; tn_state = TN_GOT_CMD; return; }
+        tn_state = (c == TN_SB) ? TN_IN_SB : TN_DATA;          // NOP, GA, AYT, ... ignored
+        return;
+    case TN_GOT_CMD:
+        tn_option(tn_cmd, c);
+        tn_state = TN_DATA;
+        return;
+    case TN_IN_SB:
+        if (c == TN_IAC) tn_state = TN_SB_IAC;                 // subnegotiation: skip
+        return;
+    case TN_SB_IAC:
+        tn_state = (c == TN_SE) ? TN_DATA : TN_IN_SB;
+        return;
+    }
+}
+
+// Send one byte from the Z80 to the remote, with telnet escaping when active
+static void telnet_tx(uint8 c) {
+    if (tn_on == 1) {
+        if (c == TN_IAC) { uint8 b[2] = { TN_IAC, TN_IAC }; modem_client.write(b, 2); return; }
+        if (c == '\r' && !tn_bin_out) { uint8 b[2] = { '\r', 0 }; modem_client.write(b, 2); return; }
+    }
+    modem_client.write(c);
+}
 
 // -----------------------------------------------------------------------------------------
 // Result code strings
@@ -238,6 +336,7 @@ static void modem_dial(const char *dest) {
         modem_state        = MODEM_ONLINE;
         online_last_tx_ms  = millis();
         escape_count       = 0;
+        telnet_reset();
         modem_response(RC_CONNECT);
     } else {
         _puts("\e[1mFAILED\e[0m\r\n");
@@ -410,6 +509,7 @@ static void modem_process_command() {
                 modem_state       = MODEM_ONLINE;
                 online_last_tx_ms = millis();
                 escape_count      = 0;
+                telnet_reset();
 #ifdef USE_SPEAKER
                 speaker_stop(); speaker_handshake();
 #endif
@@ -572,7 +672,7 @@ void modem_write(uint8 ch) {
         }
 
         online_last_tx_ms = now;
-        if (modem_client.connected()) modem_client.write(ch);
+        if (modem_client.connected()) telnet_tx(ch);
 
     } else if (modem_state == MODEM_COMMAND || modem_state == MODEM_RINGING) {
         // ---- Command mode (also while RINGING, so ATA can be typed) ----
@@ -741,7 +841,7 @@ void modem_update() {
     // --- Drain incoming TCP data into RX ring buffer ---
     if (modem_state == MODEM_ONLINE) {
         while (modem_client.available() && !rx_full()) {
-            rx_push((uint8)modem_client.read());
+            telnet_rx((uint8)modem_client.read());
         }
 
         // --- +++ guard time: confirm escape after silence ---
@@ -778,6 +878,7 @@ void modem_update() {
                     modem_state       = MODEM_ONLINE;
                     online_last_tx_ms = millis();
                     escape_count      = 0;
+                    telnet_reset();
 #ifdef USE_SPEAKER
                     speaker_handshake();
 #endif
@@ -829,6 +930,7 @@ void modem_update() {
                 modem_state       = MODEM_ONLINE;
                 online_last_tx_ms = millis();
                 escape_count      = 0;
+                telnet_reset();
 #ifdef USE_SPEAKER
                 speaker_stop(); speaker_handshake();
 #endif
