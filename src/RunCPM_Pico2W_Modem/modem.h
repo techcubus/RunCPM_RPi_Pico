@@ -269,8 +269,25 @@ static void modem_response(const char *msg) {
     }
 }
 
+// A result code waiting for the speaker to finish (CONNECT after the handshake noise,
+// NO ANSWER after the busy signal), as a real modem reports only once it's done.
+// While one is held, TCP data stays queued and carrier (DCD / CD lamp) stays off.
+static const char *held_rc = NULL;
+
+static void modem_response_after_sound(const char *rc) {
+#ifdef USE_SPEAKER
+    if (speaker_playing()) { held_rc = rc; return; }
+#endif
+    modem_response(rc);
+}
+
+static void modem_release_held() {
+    if (held_rc) { const char *rc = held_rc; held_rc = NULL; modem_response(rc); }
+}
+
 // Close TCP connection and return to command mode
 static void modem_hangup(bool send_no_carrier) {
+    held_rc = NULL;
 #ifdef USE_SPEAKER
     speaker_stop();
 #endif
@@ -335,13 +352,13 @@ static void modem_dial(const char *dest) {
         online_last_tx_ms  = millis();
         escape_count       = 0;
         telnet_reset();
-        modem_response(RC_CONNECT);
+        modem_response_after_sound(RC_CONNECT);
     } else {
         _puts("\e[1mFAILED\e[0m\r\n");
 #ifdef USE_SPEAKER
         speaker_busy();
 #endif
-        modem_response(RC_NO_ANSWER);
+        modem_response_after_sound(RC_NO_ANSWER);
     }
 }
 
@@ -512,7 +529,7 @@ static void modem_process_command() {
 #ifdef USE_SPEAKER
                 speaker_stop(); speaker_handshake();
 #endif
-                modem_response(RC_CONNECT);
+                modem_response_after_sound(RC_CONNECT);
             } else {
                 modem_response(RC_NO_CARRIER);
             }
@@ -664,6 +681,13 @@ void modem_write(uint8 ch) {
 #ifdef USE_PANEL
     panel_sd();
 #endif
+    if (held_rc) {                    // key during the handshake / busy signal: skip the
+#ifdef USE_SPEAKER                    // rest of the sound and report now (key is consumed)
+        speaker_stop();
+#endif
+        modem_release_held();
+        return;
+    }
     if (modem_state == MODEM_ONLINE) {
         // ---- Data mode ----
         uint32 now      = millis();
@@ -733,6 +757,7 @@ void modem_write(uint8 ch) {
 
 // Modem signals for the emulated UART (uart.h)
 bool modem_dcd() {                    // carrier: TCP up (also while escaped to command mode)
+    if (held_rc) return false;        // …but not until the handshake sound is over
     return modem_state == MODEM_ONLINE ||
            (modem_state == MODEM_COMMAND && modem_client.connected());
 }
@@ -858,7 +883,12 @@ void modem_update() {
     last_update_ms = now_ms;
 
     // --- Drain incoming TCP data into RX ring buffer ---
-    if (modem_state == MODEM_ONLINE) {
+    // --- Held result code: deliver it once the sound has finished ---
+#ifdef USE_SPEAKER
+    if (held_rc && !speaker_playing()) modem_release_held();
+#endif
+
+    if (modem_state == MODEM_ONLINE && !held_rc) {
         while (uart_rts && modem_client.available() && !rx_full()) {   // RTS low: hold data in TCP
             telnet_rx((uint8)modem_client.read());
         }
@@ -901,7 +931,7 @@ void modem_update() {
 #ifdef USE_SPEAKER
                     speaker_handshake();
 #endif
-                    modem_response(RC_CONNECT);
+                    modem_response_after_sound(RC_CONNECT);
                 } else {
                     // Ring — wait for ATA
                     if (modem_pending.connected()) modem_pending.stop();
@@ -953,7 +983,7 @@ void modem_update() {
 #ifdef USE_SPEAKER
                 speaker_stop(); speaker_handshake();
 #endif
-                modem_response(RC_CONNECT);
+                modem_response_after_sound(RC_CONNECT);
             }
         }
     }

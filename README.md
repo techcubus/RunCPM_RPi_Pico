@@ -99,8 +99,10 @@ Active buzzers won't work. Change the pin with `SPEAKER_PIN` in `speaker.h`.
 
 `ATD` plays dial tone and a DTMF tone per character of the address (letters use the phone keypad,
 `.` = `*`, `:` = `#`), then the answer tone and handshake hiss on `CONNECT`, or a busy signal on
-`NO ANSWER`. Incoming calls ring; `ATA` plays the handshake. Sound runs on core 1, so it never slows
-the Z80 and `CONNECT` doesn't wait for it to finish.
+`NO ANSWER`. Incoming calls ring; `ATA` plays the handshake. Like a real modem, `CONNECT` / `NO ANSWER`
+arrive only after the sound ends (carrier and remote data are held until then); any key skips ahead.
+With `ATM0` results are immediate. Sound runs on core 1, so it never slows the Z80.
+`ATL2`/`ATL3` overdrive into clipping, which a piezo needs to be heard on the low tones.
 
 ## Front panel
 

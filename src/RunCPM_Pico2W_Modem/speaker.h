@@ -45,21 +45,30 @@ typedef struct {
 static spk_seg_t        spk_seq[SPK_MAXSEG];
 static volatile uint8   spk_len = 0;   // segments valid in spk_seq
 static volatile uint32  spk_gen = 0;   // bumped when a new sequence replaces the old one
-static volatile uint8   spk_amp = 75;  // output amplitude 0..127
+static volatile uint16  spk_amp = 160; // output gain /128; above 128 the waveform clips (louder, buzzier)
 
 // ---- core 0 settings ----
 static uint8 spk_mode  = 1;            // ATM
 static uint8 spk_level = 2;            // ATL
-static const uint8 spk_amp_tab[4] = { 12, 35, 75, 127 };
+// ATL0..3. L2/L3 overdrive into clipping: a piezo is nearly deaf below ~1 kHz, and the
+// harmonics of a squared-off tone land where it is loud.
+static const uint16 spk_amp_tab[4] = { 24, 64, 160, 400 };
 
 // =========================================================================================
 // Core 0 side
 // =========================================================================================
 
 // Append one segment to the playing sequence (core 1 picks it up when it gets there)
+// When the queued sound ends (core 0's estimate: segments play back to back from when
+// they're queued). Lets the modem hold result codes until the sound has played.
+static uint32 spk_end_ms = 0;
+
 static void spk_add(uint16 f1, uint16 f2, uint16 ms, uint8 noise = 0) {
     uint8 n = spk_len;
     if (n >= SPK_MAXSEG) return;
+    uint32 now = millis();
+    if ((int32)(spk_end_ms - now) < 0) spk_end_ms = now;
+    spk_end_ms += ms;
     spk_seq[n].f1 = f1; spk_seq[n].f2 = f2; spk_seq[n].ms = ms; spk_seq[n].noise = noise;
     __dmb();
     spk_len = n + 1;
@@ -67,6 +76,7 @@ static void spk_add(uint16 f1, uint16 f2, uint16 ms, uint8 noise = 0) {
 
 // Throw away whatever is playing and start an empty sequence
 static void spk_restart() {
+    spk_end_ms = millis();
     spk_len = 0;
     __dmb();
     spk_gen = spk_gen + 1;
@@ -75,6 +85,7 @@ static void spk_restart() {
 }
 
 void speaker_stop() { spk_restart(); }
+bool speaker_playing() { return (int32)(spk_end_ms - millis()) > 0; }
 
 void speaker_set_mode(uint8 m)  { spk_mode  = (m > 3) ? 3 : m; if (spk_mode == 0) speaker_stop(); }
 void speaker_set_level(uint8 l) { spk_level = (l > 3) ? 3 : l; spk_amp = spk_amp_tab[spk_level]; }
@@ -133,7 +144,7 @@ void speaker_handshake() {
 void speaker_busy() {
     if (spk_mode == 0) return;
     if (spk_mode == 3) spk_restart();
-    for (uint8 i = 0; i < 4; i++) { spk_add(480, 620, 500); spk_add(0, 0, 500); }
+    for (uint8 i = 0; i < 3; i++) { spk_add(480, 620, 500); spk_add(0, 0, 500); }
 }
 
 // Power-on self test: two short beeps (low, high). Ignores ATM — it's a hardware check.
@@ -165,6 +176,8 @@ void speaker_core1_setup() {
     pwm_set_clkdiv(spk_slice, 1.0f);
     pwm_set_wrap(spk_slice, 255);                // 8-bit, sysclk/256 carrier
     pwm_set_gpio_level(SPEAKER_PIN, 0);
+    gpio_set_drive_strength(SPEAKER_PIN, GPIO_DRIVE_STRENGTH_12MA);
+    gpio_set_slew_rate(SPEAKER_PIN, GPIO_SLEW_RATE_FAST);
     pwm_set_enabled(spk_slice, true);
 }
 
@@ -219,7 +232,9 @@ void __not_in_flash_func(speaker_core1_run)() {
             int32 n = (int32)(lfsr & 0xFF) - 128;
             v = (v * tmix + n * nmix) >> 8;
         }
-        pwm_set_gpio_level(SPEAKER_PIN, (uint16)(128 + ((v * (int32)spk_amp) >> 7)));
+        v = (v * (int32)spk_amp) >> 7;
+        if (v > 127) v = 127; else if (v < -128) v = -128;
+        pwm_set_gpio_level(SPEAKER_PIN, (uint16)(128 + v));
     }
 }
 
