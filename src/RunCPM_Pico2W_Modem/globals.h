@@ -13,6 +13,7 @@
 #define USE_MODEM                // Enable the WiFi modem engine (modem.h)
 #define UART_BASE 0x80           // Virtual UART base I/O port address (8250-style)
                                  // Overlay files for MODEM7/MEX must use this address.
+#define USE_SPEAKER              // Modem speaker on GPIO 15 via PWM, synthesised on core 1 (speaker.h)
 
 /* CPU speed for throttling (0 = disabled/fastest, 500 = slow, smaller number = slower) */
 #define CPU_SPEED 0 // Defines the number of instructions to execute before checking the time

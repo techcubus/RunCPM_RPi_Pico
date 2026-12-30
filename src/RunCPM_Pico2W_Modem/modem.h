@@ -175,6 +175,9 @@ static void modem_response(const char *msg) {
 
 // Close TCP connection and return to command mode
 static void modem_hangup(bool send_no_carrier) {
+#ifdef USE_SPEAKER
+    speaker_stop();
+#endif
     if (modem_client.connected()) modem_client.stop();
     modem_state   = MODEM_COMMAND;
     escape_count  = 0;
@@ -220,15 +223,24 @@ static void modem_dial(const char *dest) {
     _puts(host); _puts(":"); _puts(portstr);
     _puts("\e[0m] ");
 
+#ifdef USE_SPEAKER
+    speaker_dial(dest);
+#endif
     modem_client.setNoDelay(true);
     if (modem_client.connect(host, port)) {
         _puts("\e[1mOK\e[0m\r\n");
+#ifdef USE_SPEAKER
+        speaker_handshake();
+#endif
         modem_state        = MODEM_ONLINE;
         online_last_tx_ms  = millis();
         escape_count       = 0;
         modem_response(RC_CONNECT);
     } else {
         _puts("\e[1mFAILED\e[0m\r\n");
+#ifdef USE_SPEAKER
+        speaker_busy();
+#endif
         modem_response(RC_NO_ANSWER);
     }
 }
@@ -271,6 +283,9 @@ static void modem_process_command() {
             modem_echo = true; modem_quiet = false; modem_verbose = true;
             s_reg[S_AUTOANSWER] = 0;
             s_reg[S_GUARDTIME]  = 50;
+#ifdef USE_SPEAKER
+            speaker_defaults();
+#endif
             modem_response(RC_OK);
             return;
 
@@ -286,6 +301,9 @@ static void modem_process_command() {
                 break;
             case 'F':
                 modem_echo = true; modem_quiet = false; modem_verbose = true;
+#ifdef USE_SPEAKER
+                speaker_defaults();
+#endif
                 break;
             case 'K':   // &K — flow control (no-op)
                 while (*p >= '0' && *p <= '9') p++;
@@ -310,15 +328,20 @@ static void modem_process_command() {
             if (*p == '0' || *p == '1') p++;
             break;
 
-        // L — speaker volume (no-op: no speaker)
+        // L — speaker volume 0..3 (ATL = ATL0)
+        // M — speaker mode 0=off 1=on 2=on 3=off while dialing (ATM = ATM0)
         case 'L':
+        case 'M': {
+            uint8 n = 0;
+            if (*p >= '0' && *p <= '9') n = (uint8)(*p - '0');
             while (*p >= '0' && *p <= '9') p++;
+#ifdef USE_SPEAKER
+            if (c == 'L') speaker_set_level(n); else speaker_set_mode(n);
+#else
+            (void)n;
+#endif
             break;
-
-        // M — speaker mode (no-op: no speaker)
-        case 'M':
-            while (*p >= '0' && *p <= '9') p++;
-            break;
+        }
 
         // Q — quiet mode
         case 'Q':
@@ -384,6 +407,9 @@ static void modem_process_command() {
                 modem_state       = MODEM_ONLINE;
                 online_last_tx_ms = millis();
                 escape_count      = 0;
+#ifdef USE_SPEAKER
+                speaker_stop(); speaker_handshake();
+#endif
                 modem_response(RC_CONNECT);
             } else {
                 modem_response(RC_NO_CARRIER);
@@ -719,6 +745,9 @@ void modem_update() {
                     modem_state       = MODEM_ONLINE;
                     online_last_tx_ms = millis();
                     escape_count      = 0;
+#ifdef USE_SPEAKER
+                    speaker_handshake();
+#endif
                     modem_response(RC_CONNECT);
                 } else {
                     // Ring — wait for ATA
@@ -727,6 +756,9 @@ void modem_update() {
                     s_reg[S_RINGCOUNT]   = 0;
                     modem_state          = MODEM_RINGING;
                     dbg_puts("[DBG:RINGING start]\r\n");
+#ifdef USE_SPEAKER
+                    speaker_ring();
+#endif
                     modem_response(RC_RING);
                 }
             }
@@ -753,6 +785,9 @@ void modem_update() {
             if (rx_count() < (MODEM_RX_BUFSIZE * 3 / 4)) {
                 modem_response(RC_RING);
             }
+#ifdef USE_SPEAKER
+            speaker_ring();
+#endif
 
             if (s_reg[S_AUTOANSWER] > 0 &&
                 s_reg[S_RINGCOUNT] >= s_reg[S_AUTOANSWER]) {
@@ -761,6 +796,9 @@ void modem_update() {
                 modem_state       = MODEM_ONLINE;
                 online_last_tx_ms = millis();
                 escape_count      = 0;
+#ifdef USE_SPEAKER
+                speaker_stop(); speaker_handshake();
+#endif
                 modem_response(RC_CONNECT);
             }
         }

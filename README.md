@@ -14,6 +14,7 @@ Original README: [original_readme.md](original_readme.md)
   - CP/M AUX device: BIOS `AUXOUT` / `READER` / `AUXIST` (BDOS fn 3/4).
   - Virtual 8250 UART at I/O port `0x80`: `+0` data, `+5` LSR (DR/THRE/TEMT), `+6` MSR (bit 7 = DCD).
 - WiFi credentials read from `MODEM.CFG` on the SD card root.
+- Modem speaker on GPIO 15: dial tone, DTMF, handshake, busy and ring sounds; `ATM` / `ATL`.
 - Printer spooler: each CP/M print job (`LST:`) becomes its own file `P/0/JOBnnnn.PRN`.
 - `tools/MODEM.COM` (+ `MODEM.ASM`, `make_modem_com.py`): tiny console↔modem bridge for testing.
 - Debug output on hardware UART0 (GPIO0 TX / GPIO1 RX, 115200), separate from the CP/M console.
@@ -56,10 +57,22 @@ Build: `arduino-cli compile --fqbn rp2040:rp2040:rpipicow src/RunCPM_Pico2W_Mode
 | `AT+W#` | MAC address |
 | `AT+W=ssid,pass` | Join a network |
 | `AT+W+` / `AT+W-` | WiFi reconnect / disconnect |
-| `ATB ATL ATM ATX ATY AT&C AT&D AT&K AT&W` | Accepted, no effect |
+| `ATM0`–`ATM3` | Speaker off / on / on / off while dialing |
+| `ATL0`–`ATL3` | Speaker volume (default `ATL2`) |
+| `ATB ATX ATY AT&C AT&D AT&K AT&W` | Accepted, no effect |
 
 S-registers: `S0` auto-answer rings (0 = off), `S2` escape char, `S12` guard time (20 ms units),
 `S14` listen port (16-bit, takes effect immediately), `S15` telnet mode (0 = raw).
+
+## Speaker
+
+Passive piezo (or a small speaker through a transistor) between **GPIO 15 (pin 20)** and GND.
+Active buzzers won't work. Change the pin with `SPEAKER_PIN` in `speaker.h`.
+
+`ATD` plays dial tone and a DTMF tone per character of the address (letters use the phone keypad,
+`.` = `*`, `:` = `#`), then the answer tone and handshake hiss on `CONNECT`, or a busy signal on
+`NO ANSWER`. Incoming calls ring; `ATA` plays the handshake. Sound runs on core 1, so it never slows
+the Z80 and `CONNECT` doesn't wait for it to finish.
 
 ## Printer
 
@@ -121,8 +134,6 @@ Ideas, not implemented:
 
 - **Modem LEDs**: Hayes-style CD / OH / SD / RD / AA / MR on spare GPIOs, or one WS2812 RGB LED for state;
   8250 MCR OUT1/OUT2 so CP/M programs can drive LEDs too.
-- **Speaker**: piezo on a PWM pin for dial tones, handshake screech and ring, driven by the existing
-  (currently no-op) `ATM` / `ATL` commands.
 - **Bell**: console BEL (0x07) beeps the speaker.
 - **Second UART (UART1)**: real RS-232 port (MAX3232) so a vintage computer can use the Pico as a
   WiFi modem, with real RTS/CTS/DCD/RI lines; or a serial printer / punch / reader.

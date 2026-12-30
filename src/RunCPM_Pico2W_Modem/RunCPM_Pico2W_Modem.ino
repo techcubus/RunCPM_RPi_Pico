@@ -71,6 +71,7 @@ int lst_open = FALSE;
 #include CPU
 #include "disk.h"
 #include "host.h"
+#include "speaker.h" // Modem speaker (USE_SPEAKER) — must come before modem.h
 #include "modem.h"   // WiFi AT modem engine — must come before cpm.h
 #include "printer.h" // LST: spooler (USE_SPOOL) — must come before cpm.h
 #include "cpm.h"
@@ -266,6 +267,14 @@ void setup(void) {
 // =========================================================================================
 // loop() — only reached if CP/M exits; blink LED as halted indicator
 // =========================================================================================
+// =========================================================================================
+// Core 1 — modem speaker audio synthesis (speaker.h). Nothing else runs on core 1.
+// =========================================================================================
+#ifdef USE_SPEAKER
+void setup1(void) { speaker_core1_setup(); }
+void loop1(void)  { speaker_core1_run(); }   // never returns
+#endif
+
 void loop(void) {
     digitalWrite(LED, HIGH ^ LEDinv);
     delay(DELAY);
