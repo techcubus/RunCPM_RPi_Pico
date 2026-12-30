@@ -17,7 +17,7 @@ Original README: [original_readme.md](original_readme.md)
 - Modem speaker on GPIO 15: dial tone, DTMF, handshake, busy and ring sounds; `ATM` / `ATL`.
 - Front-panel LEDs MR / AA / CD / OH / RD / SD on GPIO 2–7.
 - Printer spooler: each CP/M print job (`LST:`) becomes its own file `P/0/JOBnnnn.PRN`.
-- `tools/MODEM.COM` (+ `MODEM.ASM`, `make_modem_com.py`): tiny console↔modem bridge for testing.
+- `tools/MODEM.COM` (+ `MODEM.ASM`, `make_modem_com.py`): tiny full-duplex terminal for the modem.
 - Debug output on hardware UART0 (GPIO0 TX / GPIO1 RX, 115200), separate from the CP/M console.
 - Fixes for USB-serial and WiFi-polling stalls.
 - Prebuilt images: `RunCPM_PicoW_Modem.uf2`, `RunCPM_Pico2W_Modem.uf2`.
@@ -116,7 +116,8 @@ On a PC the jobs are plain files in `P/0/` on the card.
 
 ## Demo
 
-Run `MODEM` at the `A0>` prompt. Ctrl-C exits.
+Run `MODEM` at the `A0>` prompt. It is full duplex (no local echo: the modem echoes commands,
+the remote echoes data). Ctrl-] exits to CP/M; Ctrl-C is sent to the remote.
 
 Outgoing: on a PC on the same network run `nc -l 2323` (traditional netcat: `nc -l -p 2323`), then in CP/M:
 

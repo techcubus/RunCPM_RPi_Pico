@@ -1,46 +1,29 @@
-; MODEM.COM — minimal CP/M modem bridge
-; Bridges CP/M console (ttyACM0) ↔ RunCPM virtual WiFi modem via BIOS AUX calls.
+; MODEM.COM — minimal CP/M modem terminal
+; Bridges the CP/M console ↔ RunCPM virtual WiFi modem via BIOS AUX calls.
+; Assemble: z80asm -i MODEM.ASM -o MODEM.COM   (or run make_modem_com.py)
 ;
 ; BIOS entry points used:
 ;   B_AUXOUT  BIOS+18  send byte to modem   (char in C register)
 ;   B_READER  BIOS+21  receive byte          (returns char in A)
 ;   B_AUXIST  BIOS+54  AUX input status      (returns 0xFF=ready, 0x00=empty)
 ;
-; On startup sends "ATE0\r" to disable modem echo (BDOS fn 1 echoes instead).
-; Ctrl-C at the CP/M console exits.
+; Full duplex: keys are read with BDOS fn 6 (no local echo) and sent to the modem.
+; What you see comes back from the modem — its ATE1 echo in command mode, and the
+; remote's echo when online (telnet servers, BBSes). Plain TCP peers that don't echo
+; won't show your typing.
 ;
-; Memory map (ORG 100H):
-;   0100  START      get BIOS base, send init string
-;   010C  INIT_LOP   drip-feed init string to modem
-;   0118  MAIN_LOP   poll modem → console, poll console → modem
-;   0129  CHK_CON    console side of main loop
-;   013E  AUXIST_F   BIOS B_AUXIST stub (BIOS+54)
-;   0146  READER_F   BIOS B_READER stub (BIOS+21)
-;   014E  AUXOUT_A   BIOS B_AUXOUT stub (BIOS+18, char in A on entry)
-;   0159  BIOSBASE   2-byte BIOS base address (filled at startup)
-;   015B  ATZSTR     "ATE0\r" + NUL
+; Ctrl-] (1DH) exits to CP/M (the connection stays up). Ctrl-C is sent to the remote.
 ;
         ORG     0100H
 BDOS:   EQU     0005H
+EXITKEY: EQU    1DH             ; Ctrl-]
 
-; ---- startup: locate BIOS, send init string ----
 START:
         LD      HL,(0001H)      ; warm-boot vector = BIOS+3
         DEC     HL
         DEC     HL
         DEC     HL              ; HL = BIOS base
         LD      (BIOSBASE),HL
-        LD      HL,ATZSTR       ; point at init string
-
-INIT_LOP:
-        LD      A,(HL)
-        INC     HL
-        OR      A
-        JR      Z,MAIN_LOP      ; NUL terminator → done
-        PUSH    HL              ; AUXOUT_A clobbers HL (our string pointer)
-        CALL    AUXOUT_A
-        POP     HL
-        JR      INIT_LOP
 
 ; ---- main loop ----
 MAIN_LOP:
@@ -54,15 +37,14 @@ MAIN_LOP:
         JR      MAIN_LOP
 
 CHK_CON:
-        LD      C,11            ; BDOS fn 11 — console status
+        LD      C,6             ; BDOS fn 6 — direct console I/O
+        LD      E,0FFH          ; E=FF: return key or 0, no echo
         CALL    BDOS
         OR      A
-        JR      Z,MAIN_LOP
-        LD      C,1             ; BDOS fn 1 — console input (echoes char)
-        CALL    BDOS
-        CP      03H             ; Ctrl-C ?
-        RET     Z               ; yes → back to CP/M
-        CALL    AUXOUT_A        ; no  → forward to modem
+        JR      Z,MAIN_LOP      ; no key
+        CP      EXITKEY
+        RET     Z               ; Ctrl-] → back to CP/M
+        CALL    AUXOUT_A        ; forward key to modem
         JR      MAIN_LOP
 
 ; ---- BIOS call stubs ----
@@ -97,6 +79,5 @@ AUXOUT_A:
 
 ; ---- data ----
 BIOSBASE: DW    0000H           ; filled at startup
-ATZSTR:   DB    'ATE0',0DH,00H  ; echo off, then CR
 
         END
