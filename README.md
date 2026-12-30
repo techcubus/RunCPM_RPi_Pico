@@ -115,7 +115,7 @@ LEDs (each through ~330 Ω to GND) on GPIO 2–7; pin 8 is GND:
 | RD | 6 (9) | Data modem → CP/M |
 | SD | 7 (10) | Data CP/M → modem |
 
-All six light briefly at boot as a lamp test. Pins are set in `panel.h`.
+All six light briefly at boot as a lamp test, while the speaker beeps twice (low, high). Pins are set in `panel.h`.
 
 ## Printer
 

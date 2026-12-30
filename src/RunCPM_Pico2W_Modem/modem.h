@@ -750,6 +750,9 @@ void modem_dtr_drop() {               // UART dropped DTR
 static void modem_read_config();  // forward declaration
 
 void modem_init() {
+#ifdef USE_SPEAKER
+    speaker_selftest();    // beep check (plays on core 1 while the lamp test runs)
+#endif
 #ifdef USE_PANEL
     panel_init();          // lamp test
 #endif

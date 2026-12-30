@@ -136,6 +136,14 @@ void speaker_busy() {
     for (uint8 i = 0; i < 4; i++) { spk_add(480, 620, 500); spk_add(0, 0, 500); }
 }
 
+// Power-on self test: two short beeps (low, high). Ignores ATM — it's a hardware check.
+void speaker_selftest() {
+    spk_restart();
+    spk_add(1000, 0, 120);
+    spk_add(0,    0,  60);
+    spk_add(1500, 0, 120);
+}
+
 // Incoming call: one ring burst (called on every RING result)
 void speaker_ring() {
     if (spk_mode == 0) return;

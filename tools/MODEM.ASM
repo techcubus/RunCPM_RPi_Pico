@@ -24,6 +24,9 @@ START:
         DEC     HL
         DEC     HL              ; HL = BIOS base
         LD      (BIOSBASE),HL
+        LD      DE,BANNER
+        LD      C,9             ; BDOS fn 9 — print banner
+        CALL    BDOS
 
 ; ---- main loop ----
 MAIN_LOP:
@@ -79,5 +82,6 @@ AUXOUT_A:
 
 ; ---- data ----
 BIOSBASE: DW    0000H           ; filled at startup
+BANNER: DB      'MODEM ready - type AT commands, Ctrl-] exits',13,10,'$'
 
         END
