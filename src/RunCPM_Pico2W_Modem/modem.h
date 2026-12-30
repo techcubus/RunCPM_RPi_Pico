@@ -112,10 +112,6 @@ static inline bool   rx_full()         { return ((rx_tail + 1) % MODEM_RX_BUFSIZ
 static inline void   rx_push(uint8 ch) { if (!rx_full())  { rx_buf[rx_tail] = ch; rx_tail = (rx_tail + 1) % MODEM_RX_BUFSIZE; } }
 static inline uint8  rx_pop()          { uint8 ch = rx_buf[rx_head]; rx_head = (rx_head + 1) % MODEM_RX_BUFSIZE; return ch; }
 
-// Per-heartbeat diagnostic counters (file-scope so modem_to_rx / modem_read can touch them)
-static uint32 _modem_hb_pushes = 0;   // bytes pushed into rx_buf this window
-static uint32 _modem_hb_pops   = 0;   // bytes popped from rx_buf this window
-
 // -----------------------------------------------------------------------------------------
 // +++ escape sequence state
 // -----------------------------------------------------------------------------------------
@@ -155,7 +151,7 @@ static void modem_dial(const char *dest);
 // here as well causes double output and garbled terminal display.
 static void modem_to_rx(const char *s) {
     while (*s) {
-        if (!rx_full()) { rx_push((uint8)*s); _modem_hb_pushes++; }
+        if (!rx_full()) rx_push((uint8)*s);
         s++;
     }
 }
@@ -486,7 +482,6 @@ bool modem_rx_available() {
 // Read one byte from the RX buffer (call only when modem_rx_available() is true)
 uint8 modem_read() {
     if (rx_empty()) return 0x1a;  // ^Z — CP/M EOF
-    _modem_hb_pops++;
     return rx_pop();
 }
 
@@ -531,7 +526,6 @@ void modem_write(uint8 ch) {
             cmd_len--;
             if (modem_echo) {
                 rx_push(ch); rx_push(' '); rx_push(ch);   // back to Z80 via AUX RX
-                _modem_hb_pushes += 3;
             }
             return;
         }
@@ -541,7 +535,6 @@ void modem_write(uint8 ch) {
             cmd_buf[cmd_len] = 0;
             if (modem_echo) {
                 rx_push('\r'); rx_push('\n');   // back to Z80
-                _modem_hb_pushes += 2;
             }
 
             // A/ — repeat last command
@@ -562,7 +555,6 @@ void modem_write(uint8 ch) {
             cmd_buf[cmd_len++] = (ch >= 'a' && ch <= 'z') ? (ch - 32) : ch;
             if (modem_echo) {
                 rx_push(ch);   // echo back to Z80 via AUX RX
-                _modem_hb_pushes++;
             }
         }
     }
@@ -659,38 +651,7 @@ void modem_init() {
 // =========================================================================================
 void modem_update() {
 
-    // --- Call counter: incremented on every entry (before rate-limit) so the
-    //     heartbeat can show whether _Bios() / _Bdos() is even running. ---
-    static uint32 total_calls = 0;
-    total_calls++;
-
-    // --- Heartbeat: print a one-line summary every 3 seconds ---
-    //     "last_op" is set before each potentially-blocking WiFi call and
-    //     cleared after; seeing the same op twice in a row means it blocked.
-    static uint32 last_hb_ms   = 0;
-    static const char *last_op = "idle";
     uint32 now_ms = millis();
-    if ((now_ms - last_hb_ms) >= 3000) {
-        last_hb_ms = now_ms;
-        dbg_puts("[MU state=");
-        dbg_puthex8((uint8)modem_state);
-        dbg_puts(" calls=");
-        dbg_uint32(total_calls);
-        dbg_puts(" rx=");
-        // (tail - head + SIZE) % SIZE is correct even when tail has wrapped past head.
-        dbg_uint32((rx_tail - rx_head + MODEM_RX_BUFSIZE) % MODEM_RX_BUFSIZE);
-        dbg_puts(" push=");
-        dbg_uint32(_modem_hb_pushes);
-        dbg_puts(" pop=");
-        dbg_uint32(_modem_hb_pops);
-        dbg_puts(" h=");    dbg_uint32(rx_head);
-        dbg_puts(" t=");    dbg_uint32(rx_tail);
-        dbg_puts(" op=");   dbg_puts(last_op);
-        dbg_puts("]\r\n");
-        total_calls      = 0;
-        _modem_hb_pushes = 0;
-        _modem_hb_pops   = 0;
-    }
 
     // --- Rate-limit: cap WiFi polling at ~50 Hz (every 20 ms).
     //     modem_update() is called on every BIOS/BDOS entry; at Z80 emulation
@@ -702,12 +663,9 @@ void modem_update() {
 
     // --- Drain incoming TCP data into RX ring buffer ---
     if (modem_state == MODEM_ONLINE) {
-        last_op = "tcp_drain";
         while (modem_client.available() && !rx_full()) {
             rx_push((uint8)modem_client.read());
-            _modem_hb_pushes++;
         }
-        last_op = "idle";
 
         // --- +++ guard time: confirm escape after silence ---
         if (escape_count >= 3) {
@@ -721,9 +679,7 @@ void modem_update() {
 
     // --- Detect TCP disconnect ---
     if (modem_state == MODEM_ONLINE) {
-        last_op = "client_connected";
         bool disc = !modem_client.connected() && !modem_client.available();
-        last_op = "idle";
         if (disc) {
             modem_hangup(true);  // sends NO CARRIER
             return;
@@ -736,9 +692,7 @@ void modem_update() {
     static uint32 last_accept_ms = 0;
     if (modem_state == MODEM_COMMAND && modem_server != NULL) {
         if ((now_ms - last_accept_ms) >= 500) {
-            last_op = "accept";
             WiFiClient incoming = modem_server->accept();
-            last_op = "idle";
             if (incoming) {
                 if (s_reg[S_AUTOANSWER] > 0) {
                     // Auto-answer immediately
@@ -765,9 +719,7 @@ void modem_update() {
     if (modem_state == MODEM_RINGING) {
         static uint32 last_ring_ms = 0;
 
-        last_op = "pending_connected";
         bool pconn = modem_pending.connected();
-        last_op = "idle";
 
         if (!pconn) {
             // Caller gave up — explicitly close PCB, start cooldown, return to COMMAND

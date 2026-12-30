@@ -85,11 +85,7 @@ void setup(void) {
     digitalWrite(LED, LOW);
 
     dbg_init();  // Hardware UART debug — GPIO 0 TX (pin 1) / GPIO 1 RX (pin 2), 115200
-    // Repeat banner for 3 seconds so it's visible even if adapter connects late
-    for (int _di = 0; _di < 6; _di++) {
-        dbg_puts("\r\n[DBG] RunCPM booting — GPIO0=TX GPIO1=RX 115200\r\n");
-        delay(500);
-    }
+    dbg_puts("\r\n[DBG] RunCPM booting\r\n");
 
     Serial.begin(SERIALSPD);
     while (!Serial) {
