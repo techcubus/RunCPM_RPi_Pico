@@ -10,12 +10,9 @@
 //   1. BIOS AUX device  (B_AUXOUT / B_READER / B_AUXIST / B_AUXOST in cpm.h)
 //      Portable path — works with programs using BDOS functions 3 & 4.
 //
-//   2. Virtual UART I/O ports  (_HardwareOut / _HardwareIn in abstraction_arduino.h)
-//      Direct port path — works with MODEM7/MEX/BYE using overlays.
-//      Base address: UART_BASE (default 0x80, defined in globals.h)
-//        UART_BASE+0  RX (read) / TX (write)
-//        UART_BASE+5  LSR: bit0=DR, bit5=THRE, bit6=TEMT
-//        UART_BASE+6  MSR: bit7=DCD (1 when TCP connected)
+//   2. Emulated serial chip on I/O ports (uart.h: 8250 / 6850 / 8251 / Z80 SIO)
+//      Direct port path — for MODEM7/MEX/IMP/BYE and programs that drive a UART.
+//      Chosen with UART= in MODEM.CFG or AT+U=; default 8250 at UART_BASE (0x80).
 //
 // State machine:
 //   MODEM_OFFLINE  — WiFi not connected
@@ -77,6 +74,7 @@ static uint8 s_reg[SREG_COUNT];
 static bool modem_echo    = true;   // ATE1 — echo command characters
 static bool modem_quiet   = false;  // ATQ0 — send result codes
 static bool modem_verbose = true;   // ATV1 — verbose result codes (vs numeric)
+static uint8 modem_amp_d  = 0;      // AT&D — 0 ignore DTR, 2 hang up on DTR drop
 
 // -----------------------------------------------------------------------------------------
 // WiFi credentials (loaded from MODEM.CFG on SD card)
@@ -398,7 +396,8 @@ static void modem_process_command() {
             case 'C':   // &C — DCD mode (no-op: we control DCD via MSR bit 7)
                 while (*p >= '0' && *p <= '9') p++;
                 break;
-            case 'D':   // &D — DTR mode (no-op)
+            case 'D':   // &D0 ignore DTR (default), &D2 hang up when the UART's DTR drops
+                modem_amp_d = (*p >= '0' && *p <= '9') ? (uint8)(*p - '0') : 0;
                 while (*p >= '0' && *p <= '9') p++;
                 break;
             case 'F':
@@ -558,6 +557,22 @@ static void modem_process_command() {
 
         // + prefix — WiFi control (AT+W...)
         case '+': {
+            if (*p == 'U') {               // AT+U? — show UART, AT+U=chip[,p1[,p2]] — set it
+                p++;
+                if (*p == '?') {
+                    p++;
+                    char d[40];
+                    uart_describe(d, sizeof(d));
+                    modem_to_rx("\r\n"); modem_to_rx(d); modem_to_rx("\r\n");
+                } else if (*p == '=') {
+                    p++;
+                    ok = uart_config(p);
+                    p += strlen(p);
+                } else {
+                    ok = false;
+                }
+                break;
+            }
             if (*p != 'W') { ok = false; break; }
             p++;
             char sub = *p++;
@@ -716,20 +731,17 @@ void modem_write(uint8 ch) {
     }
 }
 
-// Line Status Register — 8250 compatible (UART_BASE+5)
-uint8 modem_lsr() {
-    uint8 lsr = 0;
-    if (modem_rx_available()) lsr |= 0x01;  // bit 0 — DR  (data ready)
-    if (modem_tx_ready())     lsr |= 0x60;  // bit 5 — THRE, bit 6 — TEMT
-    return lsr;
+// Modem signals for the emulated UART (uart.h)
+bool modem_dcd() {                    // carrier: TCP up (also while escaped to command mode)
+    return modem_state == MODEM_ONLINE ||
+           (modem_state == MODEM_COMMAND && modem_client.connected());
 }
-
-// Modem Status Register — 8250 compatible (UART_BASE+6)
-// bit 7 = DCD — 1 while TCP connection is active
-uint8 modem_msr() {
-    uint8 msr = 0;
-    if (modem_state == MODEM_ONLINE && modem_client.connected()) msr |= 0x80;
-    return msr;
+bool modem_dsr() { return modem_state != MODEM_OFFLINE; }        // modem ready
+bool modem_ri()  {                                               // ring: 2 s on, 2 s off
+    return modem_state == MODEM_RINGING && ((millis() / 2000) & 1) == 0;
+}
+void modem_dtr_drop() {               // UART dropped DTR
+    if (modem_amp_d == 2 && modem_dcd()) modem_hangup(true);
 }
 
 // =========================================================================================
@@ -795,6 +807,11 @@ void modem_init() {
     }
 
     modem_state = connected ? MODEM_COMMAND : MODEM_OFFLINE;
+    {
+        char d[40];
+        uart_describe(d, sizeof(d));
+        _puts("Virtual UART     [\e[1m"); _puts(d); _puts("\e[0m]\r\n");
+    }
     _puts("Modem            [\e[1m");
     _puts(connected ? "COMMAND" : "OFFLINE");
     _puts("\e[0m]\r\n");
@@ -813,8 +830,7 @@ void modem_panel_tick() {
     uint32 now = millis();
     if ((now - last) < 20) return;
     last = now;
-    bool cd = (modem_state == MODEM_ONLINE) ||
-              (modem_state == MODEM_COMMAND && modem_client.connected());
+    bool cd = modem_dcd();
     panel_show(modem_state != MODEM_OFFLINE,      // MR
                s_reg[S_AUTOANSWER] > 0,           // AA
                cd,                                // CD
@@ -840,7 +856,7 @@ void modem_update() {
 
     // --- Drain incoming TCP data into RX ring buffer ---
     if (modem_state == MODEM_ONLINE) {
-        while (modem_client.available() && !rx_full()) {
+        while (uart_rts && modem_client.available() && !rx_full()) {   // RTS low: hold data in TCP
             telnet_rx((uint8)modem_client.read());
         }
 
@@ -975,6 +991,9 @@ static void modem_read_config() {
 
         if      (strcmp(key, "SSID")   == 0) strncpy(modem_ssid,        val, 63);
         else if (strcmp(key, "PASS")   == 0) strncpy(modem_pass,        val, 63);
+        else if (strcmp(key, "UART") == 0) {
+            if (!uart_config(val)) _puts("MODEM.CFG        [\e[1mbad UART= line, using 8250 @ 80\e[0m]\r\n");
+        }
         else if (strcmp(key, "LISTEN") == 0) {
             long port = atol(val);
             if (port >= 0 && port <= 65535) modem_listen_port = (uint16)port;

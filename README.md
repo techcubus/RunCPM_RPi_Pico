@@ -12,7 +12,7 @@ Original README: [original_readme.md](original_readme.md)
 - `modem.h`: AT command modem over WiFi TCP (dial out, listen/answer incoming, `+++` escape).
 - Modem reachable two ways:
   - CP/M AUX device: BIOS `AUXOUT` / `READER` / `AUXIST` (BDOS fn 3/4).
-  - Virtual 8250 UART at I/O port `0x80`: `+0` data, `+5` LSR (DR/THRE/TEMT), `+6` MSR (bit 7 = DCD).
+  - Emulated serial chip on I/O ports: 8250/16550, 6850 ACIA, 8251 USART or Z80 SIO (`UART=` / `AT+U=`).
 - WiFi credentials read from `MODEM.CFG` on the SD card root.
 - Modem speaker on GPIO 15: dial tone, DTMF, handshake, busy and ring sounds; `ATM` / `ATL`.
 - Front-panel LEDs MR / AA / CD / OH / RD / SD on GPIO 2–7.
@@ -30,9 +30,11 @@ Original README: [original_readme.md](original_readme.md)
 SSID=yournetwork
 PASS=yourpassword
 LISTEN=23
+UART=8250,80
 ```
 
 `LISTEN` is the incoming TCP port (1–65535, 0 = off). Change it at runtime with `ATS14=port`.
+`UART` picks the emulated serial chip (see below); default `8250,80`.
 
 Build: `arduino-cli compile --fqbn rp2040:rp2040:rpipicow src/RunCPM_Pico2W_Modem`
 (or flash a `.uf2` via BOOTSEL).
@@ -60,7 +62,9 @@ Build: `arduino-cli compile --fqbn rp2040:rp2040:rpipicow src/RunCPM_Pico2W_Mode
 | `AT+W+` / `AT+W-` | WiFi reconnect / disconnect |
 | `ATM0`–`ATM3` | Speaker off / on / on / off while dialing |
 | `ATL0`–`ATL3` | Speaker volume (default `ATL2`) |
-| `ATB ATX ATY AT&C AT&D AT&K AT&W` | Accepted, no effect |
+| `AT+U?` / `AT+U=chip,port[,port2]` | Show / change the emulated serial chip |
+| `AT&D0` / `AT&D2` | Ignore DTR (default) / hang up when the program drops DTR |
+| `ATB ATX ATY AT&C AT&K AT&W` | Accepted, no effect |
 
 S-registers: `S0` auto-answer rings (0 = off), `S2` escape char, `S12` guard time (20 ms units),
 `S14` listen port (16-bit, takes effect immediately), `S15` telnet: 0 = auto (default), 1 = on, 2 = raw.
@@ -69,6 +73,24 @@ Telnet: in auto mode the modem handles telnet negotiation when the remote's firs
 telnet command (IAC), so `ATDT` to a telnet server or BBS gets straight to its login prompt.
 It accepts ECHO / SGA / BINARY, refuses other options, strips IAC sequences, doubles sent 0xFF
 and sends CR as CR NUL. Plain TCP peers stay raw.
+
+## Serial chip emulation
+
+Programs that drive a serial chip directly (MEX, IMP, MODEM7, BYE, home-grown terminals) talk to an
+emulated chip on I/O ports; bytes go to the same modem. Pick one with `UART=` in `MODEM.CFG` or
+`AT+U=` at runtime (ports in hex):
+
+| Chip | Setting | Ports |
+|---|---|---|
+| 8250 / 16550 | `8250,80` (default) | base+0…+7: RBR/THR IER IIR/FCR LCR MCR LSR MSR SCR |
+| 6850 ACIA | `6850,12` | control/status, data = port+1 (e.g. Altair 88-2SIO port B) |
+| 8251 USART | `8251,20` | data, control/status = port+1 |
+| Z80 SIO/DART | `SIO,40,42` | data, control (default port+2); one channel |
+| none | `OFF` | BIOS AUX only |
+
+Give a second port to override the default layout, e.g. `6850,10,11`. Signals: DCD = connected,
+CTS = modem can take a byte, DSR = modem ready, RI = ringing (8251 has no DCD pin, so DSR = carrier).
+The program's RTS pauses incoming data (flow control); dropping DTR hangs up with `AT&D2`.
 
 ## Speaker
 
@@ -149,6 +171,8 @@ back at you      <- typed in CP/M, shows in telnet
 ```
 
 Both directions, auto-answer, and dialing a Linux telnetd (to its login prompt) were tested on a Pico W.
+All four emulated chips were tested with a port-I/O terminal: AT, dial, data both ways, carrier
+status bits, DTR hang-up, and 8250 RTS flow control.
 
 ## Possible future features
 
@@ -159,7 +183,6 @@ Ideas, not implemented:
 - **Bell**: console BEL (0x07) beeps the speaker.
 - **Second UART (UART1)**: real RS-232 port (MAX3232) so a vintage computer can use the Pico as a
   WiFi modem, with real RTS/CTS/DCD/RI lines; or a serial printer / punch / reader.
-- **RTS/CTS flow control** for the virtual UART (MCR/MSR).
 - **Printer targets**: `LST=DIR | VFD | BOTH | TCP` — scroll print output on a serial VFD
   (Noritake CU / Futaba / pole display on UART1 TX), or send jobs to a network printer on raw port 9100.
 - **VFD or OLED status panel**: IP, modem state, remote host, byte counts.

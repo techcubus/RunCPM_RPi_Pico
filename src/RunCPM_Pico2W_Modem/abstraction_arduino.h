@@ -495,32 +495,24 @@ uint8 _sys_makedisk(uint8 drive) {
 void _HardwareInit(void) {
 }
 
-// Forward declarations — modem.h is included after this file in the .ino
+// Forward declarations — uart.h / modem.h are included after this file in the .ino
 #ifdef USE_MODEM
-bool  modem_rx_available();
-uint8 modem_read();
-bool  modem_tx_ready();
-void  modem_write(uint8 ch);
-uint8 modem_lsr();
-uint8 modem_msr();
+bool uart_in(uint8 port, uint8 *v);
+bool uart_out(uint8 port, uint8 v);
 #endif
 
 void _HardwareOut(const uint32 Port, const uint32 Value) {
 #ifdef USE_MODEM
-    if (Port == UART_BASE) {        // UART_BASE+0 — TX: Z80 sends byte to modem
-        modem_write((uint8)Value);
-        return;
-    }
+    uart_out((uint8)Port, (uint8)Value);   // emulated serial chip (uart.h)
 #endif
 }
 
 uint32 _HardwareIn(const uint32 Port) {
 #ifdef USE_MODEM
-    if (Port == UART_BASE)     return modem_rx_available() ? modem_read() : 0;
-    if (Port == UART_BASE + 5) return modem_lsr();  // Line Status Register
-    if (Port == UART_BASE + 6) return modem_msr();  // Modem Status Register (DCD)
+    uint8 v;
+    if (uart_in((uint8)Port, &v)) return v;
 #endif
-    return 0;
+    return 0;                              // unmapped port (upstream behaviour)
 }
 
 /* Hardware UART debug output — Serial1 = UART0 = GPIO 0 (TX) / GPIO 1 (RX)

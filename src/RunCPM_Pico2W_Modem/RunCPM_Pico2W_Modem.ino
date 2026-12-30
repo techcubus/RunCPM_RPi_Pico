@@ -73,6 +73,7 @@ int lst_open = FALSE;
 #include "host.h"
 #include "speaker.h" // Modem speaker (USE_SPEAKER) — must come before modem.h
 #include "panel.h"   // Front-panel LEDs (USE_PANEL) — must come before modem.h
+#include "uart.h"    // Emulated serial chips (8250/6850/8251/SIO) — must come before modem.h
 #include "modem.h"   // WiFi AT modem engine — must come before cpm.h
 #include "printer.h" // LST: spooler (USE_SPOOL) — must come before cpm.h
 #include "cpm.h"
@@ -170,10 +171,6 @@ void setup(void) {
 #else
     _puts("CPU-Clock            [\e[1m260Mhz\e[0m]\r\n");
 #endif
-
-    _puts("Virtual UART         [\e[1m0x");
-    _puthex8(UART_BASE);
-    _puts("\e[0m]\r\n");
 
     // =================================================================================
     // SPI pin assignment
