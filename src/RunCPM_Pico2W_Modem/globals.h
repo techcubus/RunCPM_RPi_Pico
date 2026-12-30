@@ -22,8 +22,9 @@
 #define DO_INCR // Loses a bit of performance in favor or realistic R register emulation
 
 /* Definitions for enabling PUN: and LST: devices */
-#define USE_PUN // The pun.txt and lst.txt files will appear on drive A: user 0
-#define USE_LST
+#define USE_PUN // The pun.txt file will appear on drive A: user 0
+//#define USE_LST // Upstream: all LST: output appended to A/0/LST.TXT (replaced by USE_SPOOL)
+#define USE_SPOOL // LST: spooler — each print job to its own P/0/JOBnnnn.PRN (printer.h)
 
 /* Definitions for file/console based debugging */
 // #define DEBUG			// Enables the internal debugger (enabled by default on vstudio debug builds)

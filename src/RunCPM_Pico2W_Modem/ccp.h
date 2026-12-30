@@ -1054,6 +1054,9 @@ uint8 _ccp_ext(void) {
         SP = BDOSjmppage;                    // Sets the stack to the top of the TPA
 
         Z80run(cpuDelayInstructions); // Starts Z80 simulation
+#ifdef USE_SPOOL
+        spool_end();  // program finished: close its print job
+#endif
         PC = 0;   // Resets the PC/SP after command execution
         SP = 0;
 

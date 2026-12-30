@@ -568,9 +568,16 @@ int _kbhit(void) {
     return (Serial.available());
 }
 
+#ifdef USE_SPOOL
+void spool_update();  // printer.h — close idle print jobs while waiting for a key
+#endif
+
 uint8 _getch(void) {
-    while (!Serial.available())
-        ;
+    while (!Serial.available()) {
+#ifdef USE_SPOOL
+        spool_update();
+#endif
+    }
     return (Serial.read());
 }
 

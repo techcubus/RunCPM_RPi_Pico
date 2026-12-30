@@ -14,6 +14,7 @@ Original README: [original_readme.md](original_readme.md)
   - CP/M AUX device: BIOS `AUXOUT` / `READER` / `AUXIST` (BDOS fn 3/4).
   - Virtual 8250 UART at I/O port `0x80`: `+0` data, `+5` LSR (DR/THRE/TEMT), `+6` MSR (bit 7 = DCD).
 - WiFi credentials read from `MODEM.CFG` on the SD card root.
+- Printer spooler: each CP/M print job (`LST:`) becomes its own file `P/0/JOBnnnn.PRN`.
 - `tools/MODEM.COM` (+ `MODEM.ASM`, `make_modem_com.py`): tiny console↔modem bridge for testing.
 - Debug output on hardware UART0 (GPIO0 TX / GPIO1 RX, 115200), separate from the CP/M console.
 - Fixes for USB-serial and WiFi-polling stalls.
@@ -60,6 +61,25 @@ Build: `arduino-cli compile --fqbn rp2040:rp2040:rpipicow src/RunCPM_Pico2W_Mode
 S-registers: `S0` auto-answer rings (0 = off), `S2` escape char, `S12` guard time (20 ms units),
 `S14` listen port (16-bit, takes effect immediately), `S15` telnet mode (0 = raw).
 
+## Printer
+
+Anything sent to `LST:` (BDOS fn 5 or BIOS `LIST`) is spooled to drive `P:` user 0,
+one file per job: `JOB0001.PRN`, `JOB0002.PRN`, ... A job ends when the program exits
+or after 5 s with no printer output. Numbering continues after reboot.
+
+```
+A0>PIP LST:=MODEM.ASM
+A0>MBASIC
+LPRINT "HELLO"
+SYSTEM
+A0>DIR P:
+P: JOB0001  PRN  |  JOB0002  PRN
+A0>TYPE P:JOB0002.PRN
+HELLO
+```
+
+On a PC the jobs are plain files in `P/0/` on the card.
+
 ## Demo
 
 Run `MODEM` at the `A0>` prompt. Ctrl-C exits.
@@ -94,3 +114,19 @@ back at you      <- typed in CP/M, shows in telnet
 ```
 
 Both directions and auto-answer were tested on a Pico W.
+
+## Possible future features
+
+Ideas, not implemented:
+
+- **Modem LEDs**: Hayes-style CD / OH / SD / RD / AA / MR on spare GPIOs, or one WS2812 RGB LED for state;
+  8250 MCR OUT1/OUT2 so CP/M programs can drive LEDs too.
+- **Speaker**: piezo on a PWM pin for dial tones, handshake screech and ring, driven by the existing
+  (currently no-op) `ATM` / `ATL` commands.
+- **Bell**: console BEL (0x07) beeps the speaker.
+- **Second UART (UART1)**: real RS-232 port (MAX3232) so a vintage computer can use the Pico as a
+  WiFi modem, with real RTS/CTS/DCD/RI lines; or a serial printer / punch / reader.
+- **RTS/CTS flow control** for the virtual UART (MCR/MSR).
+- **Printer targets**: `LST=DIR | VFD | BOTH | TCP` — scroll print output on a serial VFD
+  (Noritake CU / Futaba / pole display on UART1 TX), or send jobs to a network printer on raw port 9100.
+- **VFD or OLED status panel**: IP, modem state, remote host, byte counts.

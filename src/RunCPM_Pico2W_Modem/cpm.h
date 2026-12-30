@@ -557,6 +557,9 @@ void _Bios(void) {
 #ifdef USE_MODEM
     modem_update();  // keep WiFi state machine alive on every BIOS entry
 #endif
+#ifdef USE_SPOOL
+    spool_update();  // close idle print jobs
+#endif
 
     switch (ch) {
     case B_BOOT: {
@@ -584,6 +587,9 @@ void _Bios(void) {
         break;
     }
     case B_LIST: { // 5 - List output
+#ifdef USE_SPOOL
+        spool_putc(LOW_REGISTER(BC));
+#endif
         break;
     }
     case B_AUXOUT: { // 6 - Aux/Punch output
@@ -732,6 +738,9 @@ void _Bdos(void) {
 #ifdef USE_MODEM
     modem_update();  // keep WiFi state machine alive during BDOS as well
 #endif
+#ifdef USE_SPOOL
+    spool_update();  // close idle print jobs
+#endif
 
     HL = 0x0000;                            // HL is reset by the BDOS
     SET_LOW_REGISTER(BC, LOW_REGISTER(DE)); // C ends up equal to E
@@ -800,6 +809,9 @@ void _Bdos(void) {
        C = 5 : Printer output
      */
     case L_WRITE: {
+    #ifdef USE_SPOOL
+        spool_putc(LOW_REGISTER(DE));
+    #endif
     #ifdef USE_LST
         if (!lst_open) {
             lst_dev = _sys_fopen_w((uint8 *)lst_file);

@@ -72,6 +72,7 @@ int lst_open = FALSE;
 #include "disk.h"
 #include "host.h"
 #include "modem.h"   // WiFi AT modem engine — must come before cpm.h
+#include "printer.h" // LST: spooler (USE_SPOOL) — must come before cpm.h
 #include "cpm.h"
 #ifdef CCP_INTERNAL
 #include "ccp.h"
@@ -249,6 +250,9 @@ void setup(void) {
 #endif
 #ifdef USE_LST
                 if (lst_dev) _sys_fflush(lst_dev);
+#endif
+#ifdef USE_SPOOL
+                spool_end();
 #endif
             }
         } else {
