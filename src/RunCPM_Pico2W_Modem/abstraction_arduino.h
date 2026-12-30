@@ -571,11 +571,17 @@ int _kbhit(void) {
 #ifdef USE_SPOOL
 void spool_update();  // printer.h — close idle print jobs while waiting for a key
 #endif
+#ifdef USE_PANEL
+void modem_panel_tick();  // modem.h — keep front-panel LEDs current while waiting
+#endif
 
 uint8 _getch(void) {
     while (!Serial.available()) {
 #ifdef USE_SPOOL
         spool_update();
+#endif
+#ifdef USE_PANEL
+        modem_panel_tick();
 #endif
     }
     return (Serial.read());

@@ -226,6 +226,9 @@ static void modem_dial(const char *dest) {
 #ifdef USE_SPEAKER
     speaker_dial(dest);
 #endif
+#ifdef USE_PANEL
+    panel_offhook(true);   // connect() blocks, so light OH now
+#endif
     modem_client.setNoDelay(true);
     if (modem_client.connect(host, port)) {
         _puts("\e[1mOK\e[0m\r\n");
@@ -529,6 +532,9 @@ bool modem_rx_available() {
 // Read one byte from the RX buffer (call only when modem_rx_available() is true)
 uint8 modem_read() {
     if (rx_empty()) return 0x1a;  // ^Z — CP/M EOF
+#ifdef USE_PANEL
+    panel_rd();
+#endif
     return rx_pop();
 }
 
@@ -540,6 +546,9 @@ bool modem_tx_ready() {
 
 // Z80 sends one byte to the modem (command or data mode)
 void modem_write(uint8 ch) {
+#ifdef USE_PANEL
+    panel_sd();
+#endif
     if (modem_state == MODEM_ONLINE) {
         // ---- Data mode ----
         uint32 now      = millis();
@@ -629,6 +638,9 @@ uint8 modem_msr() {
 static void modem_read_config();  // forward declaration
 
 void modem_init() {
+#ifdef USE_PANEL
+    panel_init();          // lamp test
+#endif
     // S-register defaults
     memset(s_reg, 0, sizeof(s_reg));
     s_reg[S_ESCAPE]    = '+';
@@ -693,7 +705,28 @@ void modem_init() {
 // =========================================================================================
 
 // =========================================================================================
+#ifdef USE_PANEL
+// Refresh the front panel (self rate-limited to 50 Hz). Also called from the console
+// wait loop so activity LEDs go out while CP/M sits at a prompt.
+void modem_panel_tick() {
+    static uint32 last = 0;
+    uint32 now = millis();
+    if ((now - last) < 20) return;
+    last = now;
+    bool cd = (modem_state == MODEM_ONLINE) ||
+              (modem_state == MODEM_COMMAND && modem_client.connected());
+    panel_show(modem_state != MODEM_OFFLINE,      // MR
+               s_reg[S_AUTOANSWER] > 0,           // AA
+               cd,                                // CD
+               cd,                                // OH (dialing handled in modem_dial)
+               modem_state == MODEM_RINGING);
+}
+#endif
+
 void modem_update() {
+#ifdef USE_PANEL
+    modem_panel_tick();
+#endif
 
     uint32 now_ms = millis();
 

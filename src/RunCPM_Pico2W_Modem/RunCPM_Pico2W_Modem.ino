@@ -72,6 +72,7 @@ int lst_open = FALSE;
 #include "disk.h"
 #include "host.h"
 #include "speaker.h" // Modem speaker (USE_SPEAKER) — must come before modem.h
+#include "panel.h"   // Front-panel LEDs (USE_PANEL) — must come before modem.h
 #include "modem.h"   // WiFi AT modem engine — must come before cpm.h
 #include "printer.h" // LST: spooler (USE_SPOOL) — must come before cpm.h
 #include "cpm.h"

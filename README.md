@@ -15,6 +15,7 @@ Original README: [original_readme.md](original_readme.md)
   - Virtual 8250 UART at I/O port `0x80`: `+0` data, `+5` LSR (DR/THRE/TEMT), `+6` MSR (bit 7 = DCD).
 - WiFi credentials read from `MODEM.CFG` on the SD card root.
 - Modem speaker on GPIO 15: dial tone, DTMF, handshake, busy and ring sounds; `ATM` / `ATL`.
+- Front-panel LEDs MR / AA / CD / OH / RD / SD on GPIO 2–7.
 - Printer spooler: each CP/M print job (`LST:`) becomes its own file `P/0/JOBnnnn.PRN`.
 - `tools/MODEM.COM` (+ `MODEM.ASM`, `make_modem_com.py`): tiny console↔modem bridge for testing.
 - Debug output on hardware UART0 (GPIO0 TX / GPIO1 RX, 115200), separate from the CP/M console.
@@ -74,6 +75,21 @@ Active buzzers won't work. Change the pin with `SPEAKER_PIN` in `speaker.h`.
 `NO ANSWER`. Incoming calls ring; `ATA` plays the handshake. Sound runs on core 1, so it never slows
 the Z80 and `CONNECT` doesn't wait for it to finish.
 
+## Front panel
+
+LEDs (each through ~330 Ω to GND) on GPIO 2–7; pin 8 is GND:
+
+| LED | GPIO (pin) | Lit when |
+|---|---|---|
+| MR | 2 (4) | Modem ready: WiFi up |
+| AA | 3 (5) | Auto-answer on (`ATS0=n`); blinks while ringing |
+| CD | 4 (6) | Connected (also while escaped with `+++`) |
+| OH | 5 (7) | Off hook: dialing or connected |
+| RD | 6 (9) | Data modem → CP/M |
+| SD | 7 (10) | Data CP/M → modem |
+
+All six light briefly at boot as a lamp test. Pins are set in `panel.h`.
+
 ## Printer
 
 Anything sent to `LST:` (BDOS fn 5 or BIOS `LIST`) is spooled to drive `P:` user 0,
@@ -132,8 +148,8 @@ Both directions and auto-answer were tested on a Pico W.
 
 Ideas, not implemented:
 
-- **Modem LEDs**: Hayes-style CD / OH / SD / RD / AA / MR on spare GPIOs, or one WS2812 RGB LED for state;
-  8250 MCR OUT1/OUT2 so CP/M programs can drive LEDs too.
+- **More LEDs**: one WS2812 RGB LED as a single-pin alternative to the panel; 8250 MCR OUT1/OUT2 so
+  CP/M programs can drive LEDs too.
 - **Bell**: console BEL (0x07) beeps the speaker.
 - **Second UART (UART1)**: real RS-232 port (MAX3232) so a vintage computer can use the Pico as a
   WiFi modem, with real RTS/CTS/DCD/RI lines; or a serial printer / punch / reader.
